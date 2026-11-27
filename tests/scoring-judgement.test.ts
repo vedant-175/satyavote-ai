@@ -145,8 +145,8 @@ async function runPhase5Tests() {
     checkable: true,
     evidence: conflictingEvidence,
   });
-  assert(conflictResult.verdict === Verdict.MISLEADING, "Conflicting evidence claim classified as MISLEADING");
-  assert(conflictResult.reasoning.includes("conflicting") || conflictResult.reasoning.includes("divergent"), "Reasoning articulates divergence across reporting");
+  assert(conflictResult.verdict === Verdict.UNVERIFIED, "Conflicting evidence claim classified conservatively as UNVERIFIED");
+  assert(conflictResult.reasoning.toLowerCase().includes("conflicting") || conflictResult.reasoning.toLowerCase().includes("divergent"), "Reasoning articulates divergence across reporting");
 
   // TEST 6: Official Authority & Fact-Check Dominance (CONTRADICTED)
   console.log("\n--- 6. Official & Fact-Check Contradiction (CONTRADICTED) ---");

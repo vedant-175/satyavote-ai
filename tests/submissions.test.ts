@@ -45,6 +45,18 @@ async function runPhase1Tests() {
   const ssrfFile = await validateUrlForSsrf("file:///etc/passwd");
   assert(!ssrfFile.valid, "SSRF Guard blocks file:// scheme");
 
+  const ssrfIpv6Loopback = await validateUrlForSsrf("http://[::1]:5432/admin");
+  assert(!ssrfIpv6Loopback.valid, "SSRF Guard blocks IPv6 loopback (::1)");
+
+  const ssrfIpv6Mapped = await validateUrlForSsrf("http://[::ffff:127.0.0.1]/internal");
+  assert(!ssrfIpv6Mapped.valid, "SSRF Guard blocks IPv4-mapped IPv6 loopback (::ffff:127.0.0.1)");
+
+  const ssrfIpv6LinkLocal = await validateUrlForSsrf("http://[fe80::1]/metadata");
+  assert(!ssrfIpv6LinkLocal.valid, "SSRF Guard blocks IPv6 link-local (fe80::1)");
+
+  const ssrfCgnat = await validateUrlForSsrf("http://100.64.0.1/status");
+  assert(!ssrfCgnat.valid, "SSRF Guard blocks CGNAT range (100.64.0.0/10)");
+
   const ssrfValid = await validateUrlForSsrf("https://eci.gov.in/faq");
   assert(ssrfValid.valid, "SSRF Guard permits valid public domain (https://eci.gov.in/faq)");
 

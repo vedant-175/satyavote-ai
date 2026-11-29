@@ -108,8 +108,13 @@ function AuthComponent() {
       return;
     }
 
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters.");
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters long.");
+      return;
+    }
+
+    if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
+      setError("Password must include at least one letter and one number.");
       return;
     }
 
@@ -130,7 +135,11 @@ function AuthComponent() {
       const data = await res.json();
 
       if (!res.ok) {
-        setError(data.error || "Registration failed.");
+        setError(
+          data?.error?.message ||
+            (typeof data?.error === "string" ? data.error : null) ||
+            "Registration failed."
+        );
       } else {
         setSuccessMessage("Account created successfully! Signing you in...");
         // Auto-login newly registered submitter
@@ -374,7 +383,7 @@ function AuthComponent() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
-                    placeholder="At least 6 characters"
+                    placeholder="At least 8 chars (letter + number)"
                     className="w-full px-3.5 py-2 text-sm rounded-md bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] placeholder:text-[#B9BBAF]/50 focus:border-[#788766] focus:outline-none transition-colors"
                   />
                 </div>

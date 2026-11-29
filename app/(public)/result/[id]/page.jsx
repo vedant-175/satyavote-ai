@@ -68,6 +68,7 @@ export default function SubmissionResultPage({ params }) {
   const [error, setError] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(new Date());
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isRetrying, setIsRetrying] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
 
   const fetchStatus = useCallback(
@@ -96,6 +97,22 @@ export default function SubmissionResultPage({ params }) {
     },
     [id]
   );
+
+  const handleRetryVerification = async () => {
+    setIsRetrying(true);
+    try {
+      await fetch("/api/pipeline/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ submissionId: id, force: true }),
+      });
+      await fetchStatus(true);
+    } catch {
+      setError("Failed to trigger verification retry.");
+    } finally {
+      setIsRetrying(false);
+    }
+  };
 
   useEffect(() => {
     fetchStatus();
@@ -226,6 +243,13 @@ export default function SubmissionResultPage({ params }) {
             <span>REJECTED</span>
           </span>
         );
+      case "FAILED":
+        return (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#331C1C] text-[#E57878] border border-[#573333] shadow-xs">
+            <AlertCircle className="w-3.5 h-3.5 text-[#E57878]" />
+            <span>PIPELINE FAILED</span>
+          </span>
+        );
       case "RECEIVED":
       default:
         return (
@@ -330,6 +354,16 @@ export default function SubmissionResultPage({ params }) {
 
           {/* Action Buttons */}
           <div className="flex items-center gap-2.5 shrink-0 self-start md:self-center">
+            {(data.status === "FAILED" || data.status === "RECEIVED") && (
+              <button
+                onClick={handleRetryVerification}
+                disabled={isRetrying}
+                className="h-9 px-3.5 rounded-lg bg-[#332515] hover:bg-[#42301B] border border-[#57432B] text-xs font-semibold text-[#E5A963] inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRetrying ? "animate-spin" : ""}`} />
+                <span>{isRetrying ? "Retrying..." : "Retry Verification"}</span>
+              </button>
+            )}
             <button
               onClick={() => fetchStatus(true)}
               disabled={isRefreshing}

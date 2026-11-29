@@ -1,5 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { prisma } from "@/lib/db/prisma";
+import { runVerificationPipeline } from "@/lib/pipeline/orchestrator";
+
+export const maxDuration = 60;
 
 export async function GET(_req, { params }) {
   try {
@@ -26,6 +29,7 @@ export async function GET(_req, { params }) {
           },
           orderBy: { createdAt: "asc" },
         },
+        imageAnalysis: true,
         pipelineRuns: {
           orderBy: { startedAt: "asc" },
         },
@@ -42,6 +46,25 @@ export async function GET(_req, { params }) {
         },
         { status: 404 }
       );
+    }
+
+    // Self-healing serverless watchdog: recover orphaned RECEIVED (>5s) or stale PROCESSING (>3m) jobs
+    const ageMs = Date.now() - new Date(submission.createdAt).getTime();
+    const updatedAgeMs = Date.now() - new Date(submission.updatedAt).getTime();
+    const needsRecovery =
+      (submission.status === "RECEIVED" && ageMs > 5000) ||
+      (submission.status === "PROCESSING" && updatedAgeMs > 3 * 60 * 1000);
+
+    if (needsRecovery) {
+      try {
+        after(() =>
+          runVerificationPipeline(submission.id).catch((err) => {
+            console.error(`[Watchdog] Recovery pipeline failed for #${submission.id}:`, err);
+          })
+        );
+      } catch {
+        // Ignore outside Next.js request context
+      }
     }
 
     return NextResponse.json({

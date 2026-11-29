@@ -3,8 +3,63 @@ import { prisma } from "@/lib/db/prisma";
 import { getCurrentUser } from "@/lib/security/rbac";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { validateUrlForSsrf } from "@/lib/security/ssrf";
+import { validateImageBuffer, validateImagePayload } from "@/lib/security/upload";
 import { submissionInputSchema } from "@/lib/ai/schemas";
 import { runVerificationPipeline } from "@/lib/pipeline/orchestrator";
+
+export const maxDuration = 60;
+
+/**
+ * Schedules pipeline execution using Next.js `after()` so Vercel keeps the
+ * serverless runtime alive after sending HTTP 201, with safe test fallback.
+ */
+function scheduleVerification(submissionId) {
+  const task = () =>
+    runVerificationPipeline(submissionId).catch((err) => {
+      console.error(`[Background Worker] Pipeline failed for submission #${submissionId}:`, err);
+    });
+
+  try {
+    after(task);
+  } catch {
+    setImmediate(task);
+  }
+}
+
+/**
+ * Parses either JSON or multipart/form-data submission requests.
+ */
+async function parseSubmissionRequest(req) {
+  const contentType = (req.headers.get("content-type") || "").toLowerCase();
+
+  if (contentType.includes("multipart/form-data")) {
+    const formData = await req.formData().catch(() => null);
+    if (!formData) return { error: "Invalid multipart form payload." };
+
+    const type = String(formData.get("type") || "IMAGE").toUpperCase();
+    const rawText = formData.get("rawText") ? String(formData.get("rawText")) : null;
+    const url = formData.get("url") ? String(formData.get("url")) : null;
+    const language = formData.get("language") ? String(formData.get("language")) : "en";
+    const file = formData.get("file");
+
+    let imageUrl = formData.get("imageUrl") ? String(formData.get("imageUrl")) : null;
+
+    if (file && typeof file === "object" && typeof file.arrayBuffer === "function") {
+      const arrayBuf = await file.arrayBuffer();
+      const buffer = Buffer.from(arrayBuf);
+      const check = validateImageBuffer(buffer);
+      if (!check.valid) {
+        return { error: check.reason };
+      }
+      imageUrl = `data:${check.mimeType};base64,${buffer.toString("base64")}`;
+    }
+
+    return { body: { type, rawText, url, imageUrl, language } };
+  }
+
+  const jsonBody = await req.json().catch(() => null);
+  return { body: jsonBody };
+}
 
 /**
  * POST /api/submissions
@@ -14,33 +69,7 @@ export async function POST(req) {
   try {
     const clientIp = getClientIp(req);
     const currentUser = await getCurrentUser();
-
-    // 1. Enforce authentication & role-based access control
-    if (!currentUser) {
-      return NextResponse.json(
-        {
-          error: {
-            code: "UNAUTHORIZED",
-            message: "Authentication required. Please sign in as a citizen submitter to submit claims.",
-          },
-        },
-        { status: 401 }
-      );
-    }
-
-    if (currentUser.role !== "SUBMITTER" && currentUser.role !== "ADMIN") {
-      return NextResponse.json(
-        {
-          error: {
-            code: "FORBIDDEN",
-            message: "Access restricted: Reviewers cannot submit citizen claims.",
-          },
-        },
-        { status: 403 }
-      );
-    }
-
-    const rateLimitKey = currentUser.id || clientIp;
+    const rateLimitKey = currentUser?.id || clientIp;
 
     // 1. Rate limiting (15 requests per minute per IP or User)
     const rateLimit = await checkRateLimit(rateLimitKey, { limit: 15, windowSeconds: 60 });
@@ -61,10 +90,16 @@ export async function POST(req) {
       );
     }
 
-    // 2. Parse and validate JSON body with Zod
-    const body = await req.json().catch(() => null);
-    const parsed = submissionInputSchema.safeParse(body);
+    // 2. Parse JSON or multipart/form-data and validate with Zod
+    const { body, error: parseError } = await parseSubmissionRequest(req);
+    if (parseError) {
+      return NextResponse.json(
+        { error: { code: "INVALID_UPLOAD", message: parseError } },
+        { status: 400 }
+      );
+    }
 
+    const parsed = submissionInputSchema.safeParse(body);
     if (!parsed.success) {
       const firstIssue = parsed.error.issues[0];
       return NextResponse.json(
@@ -80,7 +115,7 @@ export async function POST(req) {
 
     const { type, rawText, url, imageUrl, language } = parsed.data;
 
-    // 3. SSRF validation if URL provided
+    // 3. SSRF validation for LINK submissions
     let verifiedUrl = null;
     if (type === "LINK" && url) {
       const ssrfCheck = await validateUrlForSsrf(url);
@@ -98,20 +133,38 @@ export async function POST(req) {
       verifiedUrl = ssrfCheck.normalizedUrl || url;
     }
 
-    // 4. Persist Submission in Database with status RECEIVED
+    // 4. Server-side binary magic-byte & SSRF validation for IMAGE submissions
+    let verifiedImageUrl = null;
+    if (type === "IMAGE" && imageUrl) {
+      const imageCheck = await validateImagePayload(imageUrl);
+      if (!imageCheck.valid) {
+        return NextResponse.json(
+          {
+            error: {
+              code: "INVALID_IMAGE",
+              message: imageCheck.reason || "Image failed security validation.",
+            },
+          },
+          { status: 400 }
+        );
+      }
+      verifiedImageUrl = imageCheck.normalizedValue;
+    }
+
+    // 5. Persist Submission in Database with status RECEIVED
     const submission = await prisma.submission.create({
       data: {
         type,
         rawText: rawText ? rawText.trim() : null,
         url: verifiedUrl,
-        imageUrl: imageUrl || null,
+        imageUrl: verifiedImageUrl,
         language: language || "en",
         status: "RECEIVED",
         submitterId: currentUser?.id ?? null,
       },
     });
 
-    // 5. Write AuditLog entry
+    // 6. Write AuditLog entry
     await prisma.auditLog.create({
       data: {
         actorType: currentUser ? "USER" : "SYSTEM",
@@ -123,7 +176,7 @@ export async function POST(req) {
           type,
           language: submission.language,
           hasUrl: !!verifiedUrl,
-          hasImage: !!imageUrl,
+          hasImage: !!verifiedImageUrl,
           textLength: rawText?.length || 0,
           ip: clientIp,
           timestamp: new Date().toISOString(),
@@ -131,17 +184,8 @@ export async function POST(req) {
       },
     });
 
-    // 6. Trigger Durable Post-Response Verification Pipeline
-    const runTask = () =>
-      runVerificationPipeline(submission.id).catch((err) => {
-        console.error(`[Background Worker] Pipeline failed for submission #${submission.id}:`, err);
-      });
-
-    try {
-      after(runTask);
-    } catch {
-      setImmediate(runTask);
-    }
+    // 7. Trigger Durable Post-Response Background Verification Pipeline
+    scheduleVerification(submission.id);
 
     return NextResponse.json(
       {

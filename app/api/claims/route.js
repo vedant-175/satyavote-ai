@@ -38,16 +38,16 @@ export async function GET(req) {
     }
     if (search) {
       where.OR = [
-        { text: { contains: search } },
-        { originalText: { contains: search } },
-        { finalNote: { contains: search } },
+        { text: { contains: search, mode: "insensitive" } },
+        { originalText: { contains: search, mode: "insensitive" } },
+        { finalNote: { contains: search, mode: "insensitive" } },
         {
           evidence: {
             some: {
               OR: [
-                { sourceName: { contains: search } },
-                { title: { contains: search } },
-                { snippet: { contains: search } },
+                { sourceName: { contains: search, mode: "insensitive" } },
+                { title: { contains: search, mode: "insensitive" } },
+                { snippet: { contains: search, mode: "insensitive" } },
               ],
             },
           },

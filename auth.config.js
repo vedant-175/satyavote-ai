@@ -38,6 +38,16 @@ export const authConfig = {
         return role === "REVIEWER" || role === "ADMIN";
       }
 
+      // 3. Citizen submitter paths: require authenticated SUBMITTER or ADMIN role
+      if (pathname.startsWith("/submit") || pathname.startsWith("/dashboard")) {
+        if (!isLoggedIn) return false; // redirects to /login
+        // Reviewers cannot access citizen submission functionality
+        if (role === "REVIEWER") {
+          return Response.redirect(new URL("/reviewer", nextUrl));
+        }
+        return role === "SUBMITTER" || role === "ADMIN";
+      }
+
       return true;
     },
   },

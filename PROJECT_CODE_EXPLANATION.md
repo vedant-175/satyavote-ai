@@ -87,11 +87,12 @@ satyavote-ai/
 │   │   └── submissions/                # Module 2: Submission CRUD endpoints
 │   ├── globals.css                     # Tailwind CSS styling
 │   ├── layout.jsx                      # Root application layout with Navbar & Footer
-│   ├── page.jsx                        # Homepage with platform summary & quick links
+│   ├── page.jsx                        # Minimal public homepage (introduction & Login to Continue CTA)
 │   └── unauthorized/page.jsx           # 403 Forbidden access denied page
 ├── components/
 │   ├── analytics/                      # Modular chart & statistics cards
-│   └── navbar.jsx                      # Navigation header with role badge & links
+│   ├── footer.jsx                      # Minimal footer with platform title & academic disclaimer
+│   └── navbar.jsx                      # Clean navigation bar (role-gated menu & login/logout actions)
 ├── lib/
 │   ├── ai/
 │   │   └── schemas.js                  # Zod validation schemas

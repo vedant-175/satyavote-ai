@@ -22,7 +22,7 @@ export function StateChart({ data = [] }) {
 
   if (!mounted) {
     return (
-      <div className="h-64 flex items-center justify-center text-xs text-slate-500">
+      <div className="h-64 flex items-center justify-center text-xs text-[#B9BBAF]">
         Loading chart...
       </div>
     );
@@ -30,7 +30,7 @@ export function StateChart({ data = [] }) {
 
   if (!data || data.length === 0) {
     return (
-      <div className="h-64 flex items-center justify-center text-xs text-slate-500 border border-dashed border-slate-800 rounded-lg">
+      <div className="h-64 flex items-center justify-center text-xs text-[#B9BBAF] border border-dashed border-[#454D3E] rounded-lg">
         No state distribution data available.
       </div>
     );
@@ -45,10 +45,10 @@ export function StateChart({ data = [] }) {
     if (active && payload && payload.length) {
       const d = payload[0].payload;
       return (
-        <div className="bg-slate-900 border border-slate-700 p-2.5 rounded-lg shadow-xl text-xs space-y-1">
-          <p className="font-bold text-slate-200">{d.name}</p>
-          <p className="text-slate-400">
-            Claims Ingested: <span className="text-blue-400 font-mono font-semibold">{d.count}</span>
+        <div className="bg-[#1C211C] border border-[#454D3E] p-2.5 rounded-lg shadow-md text-xs space-y-1">
+          <p className="font-bold text-[#F1F0E8]">{d.name}</p>
+          <p className="text-[#B9BBAF]">
+            Claims Ingested: <span className="text-[#A3D995] font-mono font-semibold">{d.count}</span>
           </p>
         </div>
       );
@@ -64,18 +64,18 @@ export function StateChart({ data = [] }) {
           layout="vertical"
           margin={{ top: 10, right: 20, left: 25, bottom: 5 }}
         >
-          <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" horizontal={false} />
-          <XAxis type="number" stroke="#94a3b8" fontSize={11} allowDecimals={false} tickLine={false} />
+          <CartesianGrid strokeDasharray="3 3" stroke="#454D3E" horizontal={false} />
+          <XAxis type="number" stroke="#B9BBAF" fontSize={11} allowDecimals={false} tickLine={false} />
           <YAxis
             type="category"
             dataKey="name"
-            stroke="#94a3b8"
+            stroke="#B9BBAF"
             fontSize={11}
             tickLine={false}
             width={75}
           />
           <Tooltip content={<CustomTooltip />} />
-          <Bar dataKey="count" fill="#3b82f6" radius={[0, 4, 4, 0]} />
+          <Bar dataKey="count" fill="#788766" radius={[0, 4, 4, 0]} />
         </BarChart>
       </ResponsiveContainer>
     </div>

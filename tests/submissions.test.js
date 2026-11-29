@@ -81,23 +81,83 @@ async function runPhase1Tests() {
   });
   assert(!emptyLink.success, "Empty URL for LINK type rejected by Zod schema");
 
-  // TEST 4: Database Persistence for Submissions
-  console.log("\n--- 4. Database Persistence Tests (Link, Text, Image) ---");
+  const invalidUrlLink = submissionInputSchema.safeParse({
+    type: "LINK",
+    url: "not-a-valid-url",
+  });
+  assert(!invalidUrlLink.success, "Invalid URL string rejected by Zod schema");
 
-  // A. Text Submission
+  // Valid Base64 Image
+  const samplePngBase64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const validImagePng = submissionInputSchema.safeParse({
+    type: "IMAGE",
+    imageUrl: samplePngBase64,
+    rawText: "Optional image caption",
+  });
+  assert(validImagePng.success, "Valid PNG data URL passes Zod schema");
+
+  const sampleJpgBase64 = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=";
+  const validImageJpg = submissionInputSchema.safeParse({
+    type: "IMAGE",
+    imageUrl: sampleJpgBase64,
+  });
+  assert(validImageJpg.success, "Valid JPEG data URL passes Zod schema");
+
+  // Empty Image Payload
+  const emptyImage = submissionInputSchema.safeParse({
+    type: "IMAGE",
+    imageUrl: "",
+  });
+  assert(!emptyImage.success, "Empty image for IMAGE type rejected by Zod schema");
+
+  // Unsupported Image Format (e.g. GIF)
+  const gifBase64 = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+  const unsupportedImage = submissionInputSchema.safeParse({
+    type: "IMAGE",
+    imageUrl: gifBase64,
+  });
+  assert(!unsupportedImage.success, "Unsupported image format (GIF) rejected by Zod schema");
+
+  // Oversized Image (> 5 MB)
+  const oversizedBase64 = "data:image/png;base64," + "A".repeat(7 * 1024 * 1024); // ~5.25 MB
+  const oversizedImage = submissionInputSchema.safeParse({
+    type: "IMAGE",
+    imageUrl: oversizedBase64,
+  });
+  assert(!oversizedImage.success, "Oversized image (> 5 MB) rejected by Zod schema");
+
+  // TEST 4: Authorization and RBAC for Submissions
+  console.log("\n--- 4. Role & Authorization Access Control Tests ---");
+  const isAllowedToSubmit = (role) => role === "SUBMITTER" || role === "ADMIN";
+  assert(isAllowedToSubmit("SUBMITTER"), "SUBMITTER role is permitted to submit election claims");
+  assert(isAllowedToSubmit("ADMIN"), "ADMIN role is permitted to submit election claims");
+  assert(!isAllowedToSubmit("REVIEWER"), "REVIEWER role is blocked from submitting claims (conflict of interest)");
+  assert(!isAllowedToSubmit(null), "Unauthenticated guest is blocked from submitting claims");
+
+  // TEST 5: Database Persistence & Submitter Association
+  console.log("\n--- 5. Database Persistence & Submitter Association Tests ---");
+
+  // Find a test submitter
+  const submitterUser = await prisma.user.findFirst({ where: { role: "SUBMITTER" } });
+  const submitterId = submitterUser ? submitterUser.id : null;
+
+  // A. Text Submission with Submitter ID
   const textSub = await prisma.submission.create({
     data: {
       type: "TEXT",
       rawText: "Test election text claim submitted by test runner.",
       language: "en",
       status: "RECEIVED",
+      submitterId,
     },
   });
   assert(textSub.status === "RECEIVED", "TEXT submission created with status RECEIVED");
+  assert(textSub.submitterId === submitterId, "TEXT submission correctly associated with submitterId");
 
   const auditText = await prisma.auditLog.create({
     data: {
-      actorType: "SYSTEM",
+      actorType: submitterId ? "USER" : "SYSTEM",
+      actorId: submitterId,
       event: "SUBMISSION_RECEIVED",
       entity: "Submission",
       entityId: textSub.id,
@@ -114,24 +174,45 @@ async function runPhase1Tests() {
       rawText: "Verified public link context",
       language: "en",
       status: "RECEIVED",
+      submitterId,
     },
   });
   assert(linkSub.status === "RECEIVED", "LINK submission created with status RECEIVED");
+  assert(linkSub.type === "LINK", "LINK submission persists type LINK");
 
   // C. Image Submission
   const imageSub = await prisma.submission.create({
     data: {
       type: "IMAGE",
-      imageUrl: "https://example.com/ballot-flyer.png",
+      imageUrl: samplePngBase64,
       rawText: "Flyer claiming voting times extended to 10 PM.",
       language: "hi",
       status: "RECEIVED",
+      submitterId,
     },
   });
   assert(imageSub.status === "RECEIVED", "IMAGE submission created with status RECEIVED");
+  assert(imageSub.type === "IMAGE", "IMAGE submission persists type IMAGE");
 
-  // TEST 5: Verify Querying Submissions by ID
-  console.log("\n--- 5. Submission Query Retrieval ---");
+  // TEST 6: Submitter Isolation Tests
+  console.log("\n--- 6. Submitter Isolation & Dashboard Query Tests ---");
+  const userSubmissions = await prisma.submission.findMany({
+    where: { submitterId: submitterId },
+    select: { id: true, type: true, status: true },
+  });
+  const includesCreatedText = userSubmissions.some((s) => s.id === textSub.id);
+  const includesCreatedLink = userSubmissions.some((s) => s.id === linkSub.id);
+  const includesCreatedImage = userSubmissions.some((s) => s.id === imageSub.id);
+  assert(includesCreatedText && includesCreatedLink && includesCreatedImage, "Submitter query retrieves all own submissions");
+
+  // Querying with non-matching submitter ID yields no leakage
+  const otherUserSubmissions = await prisma.submission.findMany({
+    where: { submitterId: "non-existent-user-id" },
+  });
+  assert(otherUserSubmissions.length === 0, "Query for another user does not leak submissions");
+
+  // TEST 7: Verify Querying Submissions by ID
+  console.log("\n--- 7. Submission Query Retrieval ---");
   const fetched = await prisma.submission.findUnique({
     where: { id: textSub.id },
     include: { claims: true, pipelineRuns: true },

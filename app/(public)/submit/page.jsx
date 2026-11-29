@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   Link2,
@@ -11,8 +11,9 @@ import {
   AlertCircle,
   UploadCloud,
   X,
+  RefreshCw,
   ShieldCheck,
-  Sparkles,
+  CheckCircle2,
 } from "lucide-react";
 
 const PRESET_CLAIMS = [
@@ -38,7 +39,8 @@ export default function SubmitPage() {
 
   const [activeTab, setActiveTab] = useState("LINK");
   const [url, setUrl] = useState("");
-  const [rawText, setRawText] = useState("");
+  const [claimText, setClaimText] = useState("");
+  const [contextNotes, setContextNotes] = useState("");
   const [language, setLanguage] = useState("en");
 
   // Image Upload State
@@ -50,6 +52,36 @@ export default function SubmitPage() {
   // Form State
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
+  const [submittedData, setSubmittedData] = useState(null);
+  const [checkingAuth, setCheckingAuth] = useState(true);
+
+  useEffect(() => {
+    async function verifyCitizenAccess() {
+      try {
+        const res = await fetch("/api/auth/session");
+        if (res.ok) {
+          const session = await res.json();
+          if (!session?.user) {
+            router.replace("/login?callbackUrl=/submit");
+            return;
+          }
+          if (session.user.role === "REVIEWER") {
+            router.replace("/reviewer");
+            return;
+          }
+        } else {
+          router.replace("/login?callbackUrl=/submit");
+          return;
+        }
+      } catch {
+        router.replace("/login?callbackUrl=/submit");
+        return;
+      } finally {
+        setCheckingAuth(false);
+      }
+    }
+    verifyCitizenAccess();
+  }, [router]);
 
   // Handle Drag & Drop
   const handleDragOver = (e) => {
@@ -78,16 +110,22 @@ export default function SubmitPage() {
 
   const validateAndProcessImage = (file) => {
     setErrorMessage(null);
-    const validTypes = ["image/jpeg", "image/png", "image/webp"];
+    const validTypes = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
     const maxSize = 5 * 1024 * 1024; // 5 MB
 
-    if (!validTypes.includes(file.type)) {
-      setErrorMessage("Invalid image format. Allowed formats: JPG, PNG, WEBP.");
+    const isTypeValid =
+      validTypes.includes(file.type.toLowerCase()) ||
+      /\.(jpe?g|png|webp)$/i.test(file.name);
+
+    if (!isTypeValid) {
+      setErrorMessage("Unsupported image format. Allowed formats: JPG, JPEG, PNG, WEBP.");
       return;
     }
 
     if (file.size > maxSize) {
-      setErrorMessage(`Image file is too large (${(file.size / (1024 * 1024)).toFixed(1)} MB). Maximum allowed size is 5 MB.`);
+      setErrorMessage(
+        `Image file is too large (${(file.size / (1024 * 1024)).toFixed(1)} MB). Maximum allowed size is 5 MB.`
+      );
       return;
     }
 
@@ -126,13 +164,13 @@ export default function SubmitPage() {
         return;
       }
     } else if (activeTab === "TEXT") {
-      if (!rawText.trim() || rawText.trim().length < 5) {
+      if (!claimText.trim() || claimText.trim().length < 5) {
         setErrorMessage("Claim text must be at least 5 characters long.");
         return;
       }
     } else if (activeTab === "IMAGE") {
-      if (!imagePreview && !rawText.trim()) {
-        setErrorMessage("Please select or drop an image to verify.");
+      if (!imagePreview) {
+        setErrorMessage("Please upload or drop an image (JPG, PNG, or WEBP) to verify.");
         return;
       }
     }
@@ -140,10 +178,21 @@ export default function SubmitPage() {
     setLoading(true);
 
     try {
+      let finalRawText = null;
+      if (activeTab === "LINK") {
+        finalRawText = contextNotes.trim() || null;
+      } else if (activeTab === "TEXT") {
+        finalRawText = contextNotes.trim()
+          ? `${claimText.trim()}\n\nAdditional Context: ${contextNotes.trim()}`
+          : claimText.trim();
+      } else if (activeTab === "IMAGE") {
+        finalRawText = contextNotes.trim() || null;
+      }
+
       const payload = {
         type: activeTab,
         url: activeTab === "LINK" ? url.trim() : null,
-        rawText: rawText.trim() || null,
+        rawText: finalRawText,
         imageUrl: activeTab === "IMAGE" ? imagePreview : null,
         language,
       };
@@ -157,316 +206,428 @@ export default function SubmitPage() {
       const data = await res.json();
 
       if (!res.ok) {
+        if (res.status === 401) {
+          router.push("/login?callbackUrl=/submit");
+          return;
+        }
         setErrorMessage(data?.error?.message || "Submission failed. Please check your inputs.");
         setLoading(false);
         return;
       }
 
       const submissionId = data?.data?.submissionId;
-      if (submissionId) {
-        router.push(`/result/${submissionId}`);
-      } else {
-        router.push("/claims");
-      }
+      setSubmittedData({
+        id: submissionId,
+      });
+      setLoading(false);
     } catch {
       setErrorMessage("Network error: failed to submit. Please check your connection.");
       setLoading(false);
     }
   };
 
+  if (checkingAuth) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center p-16 space-y-3">
+        <Loader2 className="w-8 h-8 animate-spin text-[#A3D995]" />
+        <p className="text-xs text-[#B9BBAF] font-mono">Verifying Citizen Submitter authorization...</p>
+      </div>
+    );
+  }
+
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10 w-full space-y-8">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10 w-full space-y-8 text-[#F1F0E8]">
       {/* Header */}
-      <div className="space-y-2 border-b border-slate-800 pb-6">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-xs font-medium text-blue-400">
-          <Sparkles className="w-3.5 h-3.5" />
+      <div className="space-y-2 border-b border-[#454D3E] pb-6 text-center sm:text-left">
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#252A24] text-xs font-semibold text-[#A3D995] border border-[#454D3E]">
+          <ShieldCheck className="w-3.5 h-3.5" />
           <span>Multilingual Intake Engine</span>
         </div>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100">
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#F1F0E8]">
           Submit Election Information
         </h1>
-        <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-          Submit public news links, viral text, or election flyers for claim extraction, cross-source evidence grounding, and accredited human review.
+        <p className="text-sm text-[#F1F0E8]/90 leading-relaxed">
+          Submit online news links, viral text claims, or election flyers for atomic claim extraction,
+          cross-source evidence grounding, and accredited fact-checker review.
         </p>
       </div>
 
-      {/* Main Form Box */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl space-y-6">
-        {/* Navigation Tabs: LINK, TEXT, IMAGE */}
-        <div className="grid grid-cols-3 gap-2 p-1 rounded-lg bg-slate-950 border border-slate-800/80">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("LINK");
-              setErrorMessage(null);
-            }}
-            className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-              activeTab === "LINK"
-                ? "bg-blue-600 text-white shadow-sm"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-900/50"
-            }`}
-          >
-            <Link2 className="w-4 h-4" />
-            <span>Public Link</span>
-          </button>
+      {/* Confirmation State if just submitted */}
+      {submittedData ? (
+        <div className="bg-[#252A24] border border-[#454D3E] rounded-xl p-8 text-center space-y-5 shadow-md">
+          <div className="w-14 h-14 rounded-full bg-[#1E2E1C] border border-[#375231] text-[#A3D995] flex items-center justify-center mx-auto">
+            <CheckCircle2 className="w-8 h-8" />
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-xl font-bold text-[#F1F0E8]">
+              Information Submitted Successfully
+            </h2>
+            <p className="text-sm text-[#B9BBAF] max-w-md mx-auto">
+              Your submission has been received and queued into the AI verification pipeline for
+              fact extraction and evidence grounding.
+            </p>
+            <div className="inline-block mt-2 px-3 py-1 rounded bg-[#1C211C] text-xs font-mono text-[#A3D995] border border-[#454D3E]">
+              Reference ID: {submittedData.id}
+            </div>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("TEXT");
-              setErrorMessage(null);
-            }}
-            className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-              activeTab === "TEXT"
-                ? "bg-blue-600 text-white shadow-sm"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-900/50"
-            }`}
-          >
-            <FileText className="w-4 h-4" />
-            <span>Text Claim</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("IMAGE");
-              setErrorMessage(null);
-            }}
-            className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-              activeTab === "IMAGE"
-                ? "bg-blue-600 text-white shadow-sm"
-                : "text-slate-400 hover:text-slate-200 hover:bg-slate-900/50"
-            }`}
-          >
-            <ImageIcon className="w-4 h-4" />
-            <span>Image / Flyer</span>
-          </button>
+          <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => router.push(`/result/${submittedData.id}`)}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm font-semibold transition-colors cursor-pointer shadow-xs"
+            >
+              View Verification Status
+            </button>
+            <button
+              type="button"
+              onClick={() => router.push("/dashboard")}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-lg border border-[#454D3E] bg-[#1C211C] hover:bg-[#2D332C] text-[#F1F0E8] text-sm font-semibold transition-colors cursor-pointer"
+            >
+              Return to Submitter Dashboard
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSubmittedData(null);
+                setUrl("");
+                setClaimText("");
+                setContextNotes("");
+                setImageFile(null);
+                setImagePreview(null);
+                if (fileInputRef.current) fileInputRef.current.value = "";
+              }}
+              className="w-full sm:w-auto px-4 py-2 text-xs text-[#B9BBAF] hover:text-[#F1F0E8] cursor-pointer"
+            >
+              Submit Another Claim
+            </button>
+          </div>
         </div>
+      ) : (
+        /* Main Form Card */
+        <div className="bg-[#252A24] border border-[#454D3E] rounded-xl p-6 sm:p-8 shadow-md space-y-6">
+          {/* Navigation Tabs: LINK, TEXT, IMAGE */}
+          <div className="grid grid-cols-3 gap-2 p-1 rounded-lg bg-[#1C211C] border border-[#454D3E]">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("LINK");
+                setErrorMessage(null);
+              }}
+              className={`flex items-center justify-center gap-2 py-2 px-3 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === "LINK"
+                  ? "bg-[#788766] text-[#F1F0E8] shadow-xs"
+                  : "text-[#B9BBAF] hover:text-[#F1F0E8] hover:bg-[#252A24]"
+              }`}
+            >
+              <Link2 className="w-4 h-4" />
+              <span>Public Link</span>
+            </button>
 
-        {/* Error Alert */}
-        {errorMessage && (
-          <div className="p-3.5 rounded-lg bg-rose-950/70 border border-rose-800 text-rose-300 text-xs flex items-start gap-2.5">
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-            <span>{errorMessage}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("TEXT");
+                setErrorMessage(null);
+              }}
+              className={`flex items-center justify-center gap-2 py-2 px-3 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === "TEXT"
+                  ? "bg-[#788766] text-[#F1F0E8] shadow-xs"
+                  : "text-[#B9BBAF] hover:text-[#F1F0E8] hover:bg-[#252A24]"
+              }`}
+            >
+              <FileText className="w-4 h-4" />
+              <span>Text Claim</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("IMAGE");
+                setErrorMessage(null);
+              }}
+              className={`flex items-center justify-center gap-2 py-2 px-3 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === "IMAGE"
+                  ? "bg-[#788766] text-[#F1F0E8] shadow-xs"
+                  : "text-[#B9BBAF] hover:text-[#F1F0E8] hover:bg-[#252A24]"
+              }`}
+            >
+              <ImageIcon className="w-4 h-4" />
+              <span>Image / Flyer</span>
+            </button>
           </div>
-        )}
 
-        <form onSubmit={handleSubmit} className="space-y-5">
-          {/* TAB 1: LINK SUBMISSION */}
-          {activeTab === "LINK" && (
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Public News or Social Media Article URL
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
-                    <Link2 className="w-4 h-4" />
-                  </div>
-                  <input
-                    type="url"
-                    value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                    required
-                    placeholder="https://example.com/election-news-article"
-                    className="w-full pl-9 pr-3.5 py-2.5 text-sm rounded-lg bg-slate-950 border border-slate-800 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  Enforces strict SSRF protections: private ranges, loopback, and cloud metadata targets are rejected.
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Additional Notes or Context (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  value={rawText}
-                  onChange={(e) => setRawText(e.target.value)}
-                  placeholder="Where did you see this link circulating? Any specific statement in question?"
-                  className="w-full px-3.5 py-2 text-sm rounded-lg bg-slate-950 border border-slate-800 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
-                />
-              </div>
+          {/* Error Alert */}
+          {errorMessage && (
+            <div className="p-3.5 rounded-lg bg-[#331C1C] border border-[#5E2B2B] text-[#F08C8C] text-xs flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-[#F08C8C] shrink-0 mt-0.5" />
+              <span>{errorMessage}</span>
             </div>
           )}
 
-          {/* TAB 2: TEXT SUBMISSION */}
-          {activeTab === "TEXT" && (
-            <div className="space-y-4">
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-semibold text-slate-300">
-                    Claim Text or Viral Message
+          <form onSubmit={handleSubmit} className="space-y-5">
+            {/* TAB 1: LINK SUBMISSION */}
+            {activeTab === "LINK" && (
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#F1F0E8] mb-1.5">
+                    Public News or Social Media Article URL
                   </label>
-                  <span className="text-[11px] text-slate-500 font-mono">
-                    {rawText.length} / 15,000 characters
-                  </span>
-                </div>
-                <textarea
-                  rows={5}
-                  value={rawText}
-                  onChange={(e) => setRawText(e.target.value)}
-                  required
-                  placeholder="Paste viral claim text or speech quote in English, Hindi, or Punjabi..."
-                  className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-slate-950 border border-slate-800 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500 leading-relaxed"
-                />
-              </div>
-
-              {/* Sample Quick Preset Pills */}
-              <div>
-                <span className="text-[11px] uppercase tracking-wider font-semibold text-slate-500 block mb-2">
-                  Sample Election Claims (Click to test):
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  {PRESET_CLAIMS.map((preset) => (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      onClick={() => {
-                        setRawText(preset.text);
-                        setLanguage(preset.lang);
-                      }}
-                      className="text-[11px] px-2.5 py-1 rounded bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 transition-colors cursor-pointer text-left"
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 3: IMAGE SUBMISSION */}
-          {activeTab === "IMAGE" && (
-            <div className="space-y-4">
-              <label className="block text-xs font-semibold text-slate-300">
-                Election Poster, WhatsApp Screenshot, or Candidate Notice
-              </label>
-
-              {!imagePreview ? (
-                <div
-                  onDragOver={handleDragOver}
-                  onDragLeave={handleDragLeave}
-                  onDrop={handleDrop}
-                  onClick={() => fileInputRef.current?.click()}
-                  className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-all ${
-                    isDragging
-                      ? "border-blue-500 bg-blue-950/20"
-                      : "border-slate-800 hover:border-slate-700 bg-slate-950/60"
-                  }`}
-                >
-                  <input
-                    type="file"
-                    ref={fileInputRef}
-                    onChange={handleFileInputChange}
-                    accept="image/jpeg,image/png,image/webp"
-                    className="hidden"
-                  />
-                  <div className="w-12 h-12 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center text-blue-400 mx-auto mb-3">
-                    <UploadCloud className="w-6 h-6" />
-                  </div>
-                  <div className="text-xs font-semibold text-slate-200">
-                    Click to browse or drag and drop image here
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-1">
-                    Supports JPG, PNG, WEBP (Max size: 5 MB)
-                  </div>
-                </div>
-              ) : (
-                <div className="relative rounded-xl border border-slate-800 bg-slate-950 p-3 space-y-3">
-                  <div className="relative max-h-72 overflow-hidden rounded-lg bg-black flex items-center justify-center">
-                    <img
-                      src={imagePreview}
-                      alt="Upload preview"
-                      className="max-h-72 object-contain rounded"
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#B9BBAF]">
+                      <Link2 className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="url"
+                      value={url}
+                      onChange={(e) => setUrl(e.target.value)}
+                      required
+                      placeholder="https://example.com/election-news-article"
+                      className="w-full pl-9 pr-3.5 py-2.5 text-sm rounded-lg bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] placeholder:text-[#B9BBAF]/50 focus:outline-none focus:border-[#788766]"
                     />
-                    <button
-                      type="button"
-                      onClick={removeImage}
-                      className="absolute top-2 right-2 p-1.5 rounded-full bg-slate-900/90 text-slate-300 hover:text-white border border-slate-700 hover:bg-rose-950 transition-colors"
-                      title="Remove image"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
                   </div>
-                  <div className="flex items-center justify-between text-xs text-slate-400 px-1">
-                    <span className="font-mono truncate max-w-xs">{imageFile?.name || "Uploaded Image"}</span>
-                    <span>{imageFile ? `${(imageFile.size / 1024).toFixed(0)} KB` : ""}</span>
+                  <p className="text-[11px] text-[#B9BBAF] mt-1">
+                    Enforces strict SSRF protections: private ranges, loopback, and cloud metadata targets are rejected.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#F1F0E8] mb-1.5">
+                    Additional Notes or Context (Optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={contextNotes}
+                    onChange={(e) => setContextNotes(e.target.value)}
+                    placeholder="Where did you see this link circulating? Any specific statement in question?"
+                    className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] placeholder:text-[#B9BBAF]/50 focus:outline-none focus:border-[#788766]"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: TEXT SUBMISSION */}
+            {activeTab === "TEXT" && (
+              <div className="space-y-4">
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-semibold text-[#F1F0E8]">
+                      Claim Text or Viral Message
+                    </label>
+                    <span className="text-[11px] text-[#B9BBAF] font-mono">
+                      {claimText.length} / 15,000 characters
+                    </span>
+                  </div>
+                  <textarea
+                    rows={4}
+                    value={claimText}
+                    onChange={(e) => setClaimText(e.target.value)}
+                    required
+                    placeholder="Paste viral claim text or speech quote in English, Hindi, or Punjabi..."
+                    className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] placeholder:text-[#B9BBAF]/50 focus:outline-none focus:border-[#788766] leading-relaxed"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[#F1F0E8] mb-1.5">
+                    Additional Notes or Context (Optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={contextNotes}
+                    onChange={(e) => setContextNotes(e.target.value)}
+                    placeholder="Where did you see this claim circulating? (e.g. WhatsApp forward, Twitter/X post)"
+                    className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] placeholder:text-[#B9BBAF]/50 focus:outline-none focus:border-[#788766]"
+                  />
+                </div>
+
+                {/* Sample Quick Preset Pills */}
+                <div>
+                  <span className="text-[11px] uppercase tracking-wider font-semibold text-[#B9BBAF] block mb-2">
+                    Sample Election Claims (Click to test):
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {PRESET_CLAIMS.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          setClaimText(preset.text);
+                          setLanguage(preset.lang);
+                        }}
+                        className="text-[11px] px-2.5 py-1 rounded-md bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-[#A3D995] font-medium transition-colors cursor-pointer text-left"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
-              )}
+              </div>
+            )}
 
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Image Context or Claim Summary (Optional)
+            {/* TAB 3: IMAGE SUBMISSION */}
+            {activeTab === "IMAGE" && (
+              <div className="space-y-4">
+                <label className="block text-xs font-semibold text-[#F1F0E8]">
+                  Election Poster, WhatsApp Screenshot, or Candidate Notice
                 </label>
-                <textarea
-                  rows={2}
-                  value={rawText}
-                  onChange={(e) => setRawText(e.target.value)}
-                  placeholder="Provide any additional context regarding who circulated this image or where..."
-                  className="w-full px-3.5 py-2 text-sm rounded-lg bg-slate-950 border border-slate-800 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
-                />
+
+                {!imagePreview ? (
+                  <div
+                    onDragOver={handleDragOver}
+                    onDragLeave={handleDragLeave}
+                    onDrop={handleDrop}
+                    onClick={() => fileInputRef.current?.click()}
+                    className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-all ${
+                      isDragging
+                        ? "border-[#788766] bg-[#2D332C]"
+                        : "border-[#454D3E] hover:border-[#788766] bg-[#1C211C]"
+                    }`}
+                  >
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      onChange={handleFileInputChange}
+                      accept="image/jpeg,image/jpg,image/png,image/webp"
+                      className="hidden"
+                    />
+                    <div className="w-12 h-12 rounded-full bg-[#252A24] border border-[#454D3E] flex items-center justify-center text-[#A3D995] mx-auto mb-3">
+                      <UploadCloud className="w-6 h-6" />
+                    </div>
+                    <div className="text-xs font-semibold text-[#F1F0E8]">
+                      Click to browse or drag and drop image here
+                    </div>
+                    <div className="text-[11px] text-[#B9BBAF] mt-1">
+                      Supports JPG, JPEG, PNG, WEBP (Max size: 5 MB)
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-[#454D3E] bg-[#1C211C] p-4 space-y-3">
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      onChange={handleFileInputChange}
+                      accept="image/jpeg,image/jpg,image/png,image/webp"
+                      className="hidden"
+                    />
+                    <div className="relative max-h-72 overflow-hidden rounded-lg bg-black/40 flex items-center justify-center">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={imagePreview}
+                        alt="Upload preview"
+                        className="max-h-72 object-contain rounded"
+                      />
+                      <button
+                        type="button"
+                        onClick={removeImage}
+                        className="absolute top-2 right-2 p-1.5 rounded-full bg-[#1C211C]/90 text-[#F1F0E8] hover:bg-[#331C1C] hover:text-[#F08C8C] transition-colors"
+                        title="Remove image"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                      <div className="text-xs text-[#B9BBAF] truncate max-w-xs">
+                        <span className="font-mono text-[#F1F0E8]">{imageFile?.name || "Uploaded Image"}</span>
+                        {imageFile && (
+                          <span className="ml-2 text-[11px]">
+                            ({(imageFile.size / 1024).toFixed(0)} KB)
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#252A24] hover:bg-[#2D332C] text-[#F1F0E8] border border-[#454D3E] transition-colors cursor-pointer"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5 text-[#A3D995]" />
+                          <span>Replace Image</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={removeImage}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#331C1C] hover:bg-[#482828] text-[#F08C8C] border border-[#5E2B2B] transition-colors cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>Remove</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-medium text-[#F1F0E8] mb-1.5">
+                    Image Context or Claim Summary (Optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={contextNotes}
+                    onChange={(e) => setContextNotes(e.target.value)}
+                    placeholder="Provide any additional context regarding who circulated this image or where..."
+                    className="w-full px-3.5 py-2 text-sm rounded-lg bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] placeholder:text-[#B9BBAF]/50 focus:outline-none focus:border-[#788766]"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Language Selection */}
+            <div className="border-t border-[#454D3E] pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <span className="text-xs font-semibold text-[#F1F0E8] block">Primary Language</span>
+                <span className="text-[11px] text-[#B9BBAF]">Language of submitted content</span>
+              </div>
+              <div className="flex items-center gap-2">
+                {[
+                  { code: "en", label: "English" },
+                  { code: "hi", label: "हिन्दी (Hindi)" },
+                  { code: "pa", label: "ਪੰਜਾਬੀ (Punjabi)" },
+                ].map((lang) => (
+                  <button
+                    key={lang.code}
+                    type="button"
+                    onClick={() => setLanguage(lang.code)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                      language === lang.code
+                        ? "bg-[#788766] text-[#F1F0E8] border-[#788766]"
+                        : "bg-[#1C211C] text-[#B9BBAF] border-[#454D3E] hover:text-[#F1F0E8] hover:bg-[#252A24]"
+                    }`}
+                  >
+                    {lang.label}
+                  </button>
+                ))}
               </div>
             </div>
-          )}
 
-          {/* Language Selection */}
-          <div className="border-t border-slate-800 pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <span className="text-xs font-semibold text-slate-300 block">Primary Language</span>
-              <span className="text-[11px] text-slate-500">Language of submitted content</span>
-            </div>
-            <div className="flex items-center gap-2">
-              {[
-                { code: "en", label: "English" },
-                { code: "hi", label: "हिन्दी (Hindi)" },
-                { code: "pa", label: "ਪੰਜਾਬੀ (Punjabi)" },
-              ].map((lang) => (
-                <button
-                  key={lang.code}
-                  type="button"
-                  onClick={() => setLanguage(lang.code)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                    language === lang.code
-                      ? "bg-blue-600/30 text-blue-300 border-blue-500/50"
-                      : "bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200"
-                  }`}
-                >
-                  {lang.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Submit Action */}
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-3 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md disabled:opacity-50"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Ingesting Content & Enqueueing Pipeline...</span>
-              </>
-            ) : (
-              <>
-                <Send className="w-4 h-4" />
-                <span>Submit for Election Verification</span>
-              </>
-            )}
-          </button>
-        </form>
-      </div>
+            {/* Submit Action */}
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-3 px-4 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs disabled:opacity-50"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Ingesting Content & Enqueueing Pipeline...</span>
+                </>
+              ) : (
+                <>
+                  <Send className="w-4 h-4" />
+                  <span>Submit for Election Verification</span>
+                </>
+              )}
+            </button>
+          </form>
+        </div>
+      )}
 
       {/* Ethical Governance Notice */}
-      <div className="p-4 rounded-xl bg-slate-900/50 border border-slate-800 text-xs text-slate-400 flex items-start gap-3">
-        <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+      <div className="p-4 rounded-xl bg-[#252A24] border border-[#454D3E] text-xs text-[#B9BBAF] flex items-start gap-3 shadow-sm">
+        <ShieldCheck className="w-4 h-4 text-[#A3D995] shrink-0 mt-0.5" />
         <div className="leading-relaxed">
-          <strong className="text-slate-200">Ethical Governance Notice:</strong> Submissions are ingested anonymously or tagged to your account if logged in. The verification pipeline extracts factual claims and retrieves authoritative ECI/PIB sources. Final verdicts are published only upon approval by an accredited human reviewer.
+          <strong className="text-[#F1F0E8]">Ethical Governance Notice:</strong> Submissions are ingested anonymously or linked to your Submitter account if signed in. The verification pipeline extracts factual claims and retrieves authoritative ECI/PIB records. Final verdicts are published only after accredited human fact-checker review.
         </div>
       </div>
     </div>

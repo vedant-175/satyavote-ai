@@ -7,5 +7,9 @@ export const config = {
   matcher: [
     "/admin/:path*",
     "/reviewer/:path*",
+    "/submit/:path*",
+    "/submit",
+    "/dashboard/:path*",
+    "/dashboard",
   ],
 };

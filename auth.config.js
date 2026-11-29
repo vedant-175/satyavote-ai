@@ -1,4 +1,5 @@
 export const authConfig = {
+  trustHost: true,
   pages: {
     signIn: "/login",
   },
@@ -36,6 +37,16 @@ export const authConfig = {
       if (pathname.startsWith("/reviewer")) {
         if (!isLoggedIn) return false; // redirects to /login
         return role === "REVIEWER" || role === "ADMIN";
+      }
+
+      // 3. Citizen submitter paths: require authenticated SUBMITTER or ADMIN role
+      if (pathname.startsWith("/submit") || pathname.startsWith("/dashboard")) {
+        if (!isLoggedIn) return false; // redirects to /login
+        // Reviewers cannot access citizen submission functionality
+        if (role === "REVIEWER") {
+          return Response.redirect(new URL("/reviewer", nextUrl));
+        }
+        return role === "SUBMITTER" || role === "ADMIN";
       }
 
       return true;

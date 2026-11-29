@@ -4,24 +4,33 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
-const registerSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(2, "Full name must be at least 2 characters.")
-    .max(80, "Name cannot exceed 80 characters."),
-  email: z
-    .string()
-    .trim()
-    .email("Please enter a valid email address.")
-    .max(120, "Email address is too long."),
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters long.")
-    .max(72, "Password cannot exceed 72 characters.")
-    .regex(/[A-Za-z]/, "Password must include at least one letter.")
-    .regex(/[0-9]/, "Password must include at least one number."),
-});
+const registerSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, "Full name must be at least 2 characters.")
+      .max(80, "Name cannot exceed 80 characters."),
+    email: z
+      .string()
+      .trim()
+      .email("Please enter a valid email address.")
+      .max(120, "Email address is too long."),
+    password: z
+      .string()
+      .min(8, "Password must be at least 8 characters long.")
+      .max(72, "Password cannot exceed 72 characters.")
+      .regex(/[A-Za-z]/, "Password must include at least one letter.")
+      .regex(/[0-9]/, "Password must include at least one number."),
+    confirmPassword: z.string().optional(),
+  })
+  .refine(
+    (data) => data.confirmPassword === undefined || data.password === data.confirmPassword,
+    {
+      message: "Passwords do not match.",
+      path: ["confirmPassword"],
+    }
+  );
 
 /**
  * POST /api/auth/register
@@ -125,6 +134,7 @@ export async function POST(req) {
     return NextResponse.json(
       {
         status: "success",
+        message: "Account created successfully. You can now sign in.",
         data: { user: createdUser },
       },
       { status: 201 }

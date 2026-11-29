@@ -1,7 +1,9 @@
 import { prisma } from "../lib/db/prisma";
 import { hasRole } from "../lib/security/rbac";
+import { POST as registerUser } from "../app/api/auth/register/route";
 import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { NextRequest } from "next/server";
 
 async function runTests() {
   console.log("==================================================");
@@ -85,6 +87,39 @@ async function runTests() {
   assert(hasRole(Role.SUBMITTER, [Role.SUBMITTER, Role.REVIEWER, Role.ADMIN]), "SUBMITTER can access user submission areas");
   assert(hasRole(Role.REVIEWER, [Role.SUBMITTER, Role.REVIEWER, Role.ADMIN]), "REVIEWER can access user submission areas");
   assert(hasRole(Role.ADMIN, [Role.SUBMITTER, Role.REVIEWER, Role.ADMIN]), "ADMIN can access user submission areas");
+
+  console.log("\n--- 4. Citizen Registration & Privilege Escalation Prevention ---");
+  const testRegEmail = `citizen_${Date.now()}@example.com`;
+  const reqEscalation = new NextRequest("http://localhost:3000/api/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.42" },
+    body: JSON.stringify({
+      name: "Test Citizen",
+      email: testRegEmail,
+      password: "Password123",
+      role: "ADMIN", // Attempted privilege escalation
+    }),
+  });
+  const regRes = await registerUser(reqEscalation);
+  const regJson = await regRes.json();
+  assert(regRes.status === 201, "Valid citizen registration returns 201 Created");
+  assert(regJson?.data?.user?.role === "SUBMITTER", "Server forces role=SUBMITTER even if role=ADMIN is supplied");
+  assert(regJson?.data?.user?.passwordHash === undefined, "Registration response never leaks passwordHash");
+
+  const dupRes = await registerUser(
+    new NextRequest("http://localhost:3000/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": "198.51.100.43" },
+      body: JSON.stringify({ name: "Test Citizen", email: testRegEmail, password: "Password123" }),
+    })
+  );
+  assert(dupRes.status === 409, "Duplicate email registration rejected with 409 Conflict");
+
+  // Cleanup temporary registered test user & audit log
+  if (regJson?.data?.user?.id) {
+    await prisma.auditLog.deleteMany({ where: { entity: "User", entityId: regJson.data.user.id } });
+    await prisma.user.delete({ where: { id: regJson.data.user.id } });
+  }
 
   console.log("\n==================================================");
   console.log(`SUMMARY: ${passed} Passed, ${failed} Failed`);

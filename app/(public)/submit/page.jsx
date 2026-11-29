@@ -140,19 +140,33 @@ export default function SubmitPage() {
     setLoading(true);
 
     try {
-      const payload = {
-        type: activeTab,
-        url: activeTab === "LINK" ? url.trim() : null,
-        rawText: rawText.trim() || null,
-        imageUrl: activeTab === "IMAGE" ? imagePreview : null,
-        language,
-      };
+      let res;
+      if (activeTab === "IMAGE" && imageFile) {
+        const formData = new FormData();
+        formData.append("type", "IMAGE");
+        formData.append("language", language);
+        if (rawText.trim()) formData.append("rawText", rawText.trim());
+        formData.append("file", imageFile);
 
-      const res = await fetch("/api/submissions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+        res = await fetch("/api/submissions", {
+          method: "POST",
+          body: formData,
+        });
+      } else {
+        const payload = {
+          type: activeTab,
+          url: activeTab === "LINK" ? url.trim() : null,
+          rawText: rawText.trim() || null,
+          imageUrl: activeTab === "IMAGE" ? imagePreview : null,
+          language,
+        };
+
+        res = await fetch("/api/submissions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+      }
 
       const data = await res.json();
 

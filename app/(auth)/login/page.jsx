@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useState } from "react";
+import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ShieldCheck, UserCheck, ShieldAlert, KeyRound, Loader2, ArrowRight } from "lucide-react";
@@ -174,6 +175,13 @@ function LoginForm() {
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
             <span>Sign In with Credentials</span>
           </button>
+
+          <p className="text-center text-xs text-slate-400 pt-1">
+            New citizen contributor?{" "}
+            <Link href="/register" className="text-blue-400 hover:text-blue-300 font-medium">
+              Create an account
+            </Link>
+          </p>
         </form>
       </div>
     </div>

@@ -39,6 +39,23 @@ export default function SubmissionResultPage({ params }) {
   const [error, setError] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(new Date());
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isRetrying, setIsRetrying] = useState(false);
+
+  const handleRetryVerification = async () => {
+    setIsRetrying(true);
+    try {
+      await fetch("/api/pipeline/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ submissionId: id, force: true }),
+      });
+      await fetchStatus(true);
+    } catch {
+      setError("Failed to trigger verification retry.");
+    } finally {
+      setIsRetrying(false);
+    }
+  };
 
   const fetchStatus = async (manual = false) => {
     if (manual) setIsRefreshing(true);
@@ -147,6 +164,8 @@ export default function SubmissionResultPage({ params }) {
                   ? "bg-purple-950 text-purple-300 border-purple-800"
                   : data.status === "PUBLISHED"
                   ? "bg-emerald-950 text-emerald-300 border-emerald-800"
+                  : data.status === "FAILED"
+                  ? "bg-rose-950 text-rose-300 border-rose-800"
                   : "bg-slate-800 text-slate-300 border-slate-700"
               }`}
             >
@@ -162,6 +181,16 @@ export default function SubmissionResultPage({ params }) {
         </div>
 
         <div className="flex items-center gap-3">
+          {(data.status === "FAILED" || data.status === "RECEIVED") && (
+            <button
+              onClick={handleRetryVerification}
+              disabled={isRetrying}
+              className="px-3 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-xs font-medium text-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRetrying ? "animate-spin" : ""}`} />
+              <span>{isRetrying ? "Retrying..." : "Retry Verification"}</span>
+            </button>
+          )}
           <button
             onClick={() => fetchStatus(true)}
             disabled={isRefreshing}

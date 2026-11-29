@@ -1,6 +1,7 @@
 import { prisma } from "../lib/db/prisma";
 import { validateUrlForSsrf } from "../lib/security/ssrf";
 import { checkRateLimit } from "../lib/security/rate-limit";
+import { validateImageBuffer, validateImagePayload } from "../lib/security/upload";
 import { submissionInputSchema } from "../lib/ai/schemas";
 import { SubmissionType, SubmissionStatus, ActorType } from "@prisma/client";
 
@@ -179,6 +180,26 @@ async function runPhase1Tests() {
   });
   assert(fetched !== null && fetched.id === textSub.id, "Fetched submission by ID matches record");
   assert(fetched?.status === SubmissionStatus.RECEIVED, "Fetched submission status is verified as RECEIVED");
+
+  // TEST 6: Binary Image Magic-Byte & Upload Security Validation
+  console.log("\n--- 6. Binary Image Magic-Byte & Upload Security ---");
+  const validPngBase64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const pngCheck = await validateImagePayload(validPngBase64);
+  assert(pngCheck.valid && pngCheck.mimeType === "image/png", "Genuine PNG base64 passes binary magic-byte validation");
+
+  const htmlSpoofedAsPng = "data:image/png;base64," + Buffer.from("<script>alert(1)</script>").toString("base64");
+  const spoofCheck = await validateImagePayload(htmlSpoofedAsPng);
+  assert(!spoofCheck.valid, "HTML/JS payload disguised with image/png data URI is blocked");
+
+  const svgCheck = await validateImagePayload("data:image/svg+xml;base64," + Buffer.from("<svg></svg>").toString("base64"));
+  assert(!svgCheck.valid, "SVG data URI (XSS vector) is blocked");
+
+  const oversizedBuffer = Buffer.alloc(5 * 1024 * 1024 + 100);
+  const sizeCheck = validateImageBuffer(oversizedBuffer);
+  assert(!sizeCheck.valid, "Image buffer exceeding 5 MB limit is rejected");
+
+  const ssrfImageCheck = await validateImagePayload("http://169.254.169.254/latest/meta-data/");
+  assert(!ssrfImageCheck.valid, "External imageUrl targeting metadata IP is blocked by SSRF guard");
 
   console.log("\n==================================================");
   console.log(`SUMMARY: ${passed} Passed, ${failed} Failed`);

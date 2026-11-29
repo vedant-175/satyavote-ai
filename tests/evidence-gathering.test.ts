@@ -207,6 +207,18 @@ async function runPhase3Tests() {
     }
   }
 
+  // Verify SHA-256 content hash provenance is stored on external evidence items
+  const firstEvidenceWithProvenance = claims.flatMap((c) => c.evidence).find((ev) => ev.kind !== EvidenceKind.SOURCE_CREDIBILITY);
+  const provMeta = firstEvidenceWithProvenance?.rawJson as Record<string, unknown> | null;
+  assert(
+    typeof provMeta?.contentHash === "string" && provMeta.contentHash.length === 64,
+    "Evidence rawJson preserves 64-char SHA-256 contentHash provenance"
+  );
+  assert(
+    provMeta?.retrievalMode === "LIVE" || provMeta?.retrievalMode === "MOCK",
+    `Evidence rawJson explicitly records retrievalMode (${String(provMeta?.retrievalMode)})`
+  );
+
   assert(allClaimsHaveEvidence, "Done When: Each claim shows an evidence list with source, snippet, link, and stance");
   assert(totalEvidenceRows > 0, `Total evidence rows persisted in database: ${totalEvidenceRows}`);
 

@@ -210,6 +210,19 @@ async function runPhase7Tests() {
   });
   assert(viralClaimsSorted[0].repeatCount >= 3, "Viral sort surfaces canonical claim with highest repeatCount first");
 
+  // Verify state jurisdiction isolation prevents cross-state false reuse
+  await prisma.claim.update({ where: { id: canonicalClaim.id }, data: { state: "Maharashtra" } });
+  const crossStateMatch = await findSimilarPublishedClaim(
+    queryEmbedding,
+    DEFAULT_SIMILARITY_THRESHOLD,
+    undefined,
+    { state: "Punjab", topic: "Voter Identification & Rolls" }
+  );
+  assert(
+    crossStateMatch.matchedClaim?.id !== canonicalClaim.id,
+    "Jurisdiction guard prevents matching Maharashtra claim against Punjab query context"
+  );
+
   // Clean up mock submissions
   await prisma.submission.deleteMany({
     where: { id: { in: [canonicalSub.id, resubmission.id] } },

@@ -61,12 +61,12 @@ export async function PATCH(req, { params }) {
           event: "SOURCE_PROFILE_UPDATED",
           entity: "SourceProfile",
           entityId: id,
-          metadata: JSON.stringify({
+          metadata: {
             previousDomain: existing.domain,
             newDomain: parsed.data.domain,
             previousTier: existing.reputationTier,
             newTier: parsed.data.reputationTier,
-          }),
+          },
         },
       });
 
@@ -111,7 +111,7 @@ export async function DELETE(req, { params }) {
           event: "SOURCE_PROFILE_DELETED",
           entity: "SourceProfile",
           entityId: id,
-          metadata: JSON.stringify({ deletedDomain: existing.domain, tier: existing.reputationTier }),
+          metadata: { deletedDomain: existing.domain, tier: existing.reputationTier },
         },
       });
     });

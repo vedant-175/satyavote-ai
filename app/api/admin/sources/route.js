@@ -98,7 +98,7 @@ export async function POST(req) {
           event: "SOURCE_PROFILE_CREATED",
           entity: "SourceProfile",
           entityId: p.id,
-          metadata: JSON.stringify({ domain, reputationTier, ageDays, notes }),
+          metadata: { domain, reputationTier, ageDays, notes },
         },
       });
 

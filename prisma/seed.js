@@ -377,16 +377,16 @@ async function main() {
       event: "DATABASE_SEEDED",
       entity: "SYSTEM",
       entityId: "INIT",
-      metadata: JSON.stringify({
+      metadata: {
         demoUsers: 3,
         sources: sourceProfiles.length,
         publishedClaims: 5,
         version: "1.0.0",
-      }),
+      },
     },
   });
 
-  console.log("🎉 Seeding completed successfully with SQLite!");
+  console.log("🎉 Seeding completed successfully with PostgreSQL!");
 }
 
 main()

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { getCurrentUser } from "@/lib/security/rbac";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
@@ -119,7 +119,7 @@ export async function POST(req) {
         event: "SUBMISSION_RECEIVED",
         entity: "Submission",
         entityId: submission.id,
-        metadata: JSON.stringify({
+        metadata: {
           type,
           language: submission.language,
           hasUrl: !!verifiedUrl,
@@ -127,16 +127,21 @@ export async function POST(req) {
           textLength: rawText?.length || 0,
           ip: clientIp,
           timestamp: new Date().toISOString(),
-        }),
+        },
       },
     });
 
-    // 6. Trigger Asynchronous Background Verification Pipeline
-    setImmediate(() => {
+    // 6. Trigger Durable Post-Response Verification Pipeline
+    const runTask = () =>
       runVerificationPipeline(submission.id).catch((err) => {
         console.error(`[Background Worker] Pipeline failed for submission #${submission.id}:`, err);
       });
-    });
+
+    try {
+      after(runTask);
+    } catch {
+      setImmediate(runTask);
+    }
 
     return NextResponse.json(
       {

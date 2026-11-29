@@ -72,11 +72,11 @@ export async function PATCH(req, { params }) {
           event: "USER_ROLE_UPDATED",
           entity: "User",
           entityId: targetUserId,
-          metadata: JSON.stringify({
+          metadata: {
             previousRole: targetUser.role,
             newRole: parsed.data.role,
             updatedByEmail: user.email,
-          }),
+          },
         },
       });
 

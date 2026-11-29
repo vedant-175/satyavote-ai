@@ -3,46 +3,47 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
-// Module 1: User & Authentication Model (Vaishnavi)
-// Roles: SUBMITTER, REVIEWER, ADMIN
 model User {
   id             String         @id @default(cuid())
   name           String?
   email          String         @unique
   passwordHash   String
-  role           String         @default("SUBMITTER")
+  role           Role           @default(SUBMITTER)
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
   reviewedClaims Claim[]        @relation("ReviewedClaims")
   reviewActions  ReviewAction[] @relation("ReviewerActions")
   submissions    Submission[]   @relation("UserSubmissions")
+
+  @@index([role])
 }
 
-// Module 2: Citizen Submission Model (Sushmita)
-// Types: TEXT, LINK, IMAGE
-// Status: RECEIVED, PROCESSING, AI_SUGGESTED, IN_REVIEW, PUBLISHED, REJECTED, ESCALATED
 model Submission {
-  id          String        @id @default(cuid())
-  type        String        @default("TEXT")
-  rawText     String?
-  url         String?
-  imageUrl    String?
-  language    String        @default("en")
-  status      String        @default("RECEIVED")
-  submitterId String?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-  claims      Claim[]
-  pipelineRuns PipelineRun[]
-  submitter   User?         @relation("UserSubmissions", fields: [submitterId], references: [id])
+  id            String           @id @default(cuid())
+  type          SubmissionType
+  rawText       String?
+  url           String?
+  imageUrl      String?
+  language      String           @default("en")
+  status        SubmissionStatus @default(RECEIVED)
+  submitterId   String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  claims        Claim[]
+  imageAnalysis ImageAnalysis?
+  pipelineRuns  PipelineRun[]
+  submitter     User?            @relation("UserSubmissions", fields: [submitterId], references: [id])
+
+  @@index([status])
+  @@index([submitterId])
+  @@index([createdAt])
 }
 
-// Module 3 & 4: Claim Model (Vedant & Ayush)
-// Verdicts: SUPPORTED, CONTRADICTED, MISLEADING, UNVERIFIED, NOT_CHECKABLE
 model Claim {
   id              String         @id @default(cuid())
   submissionId    String
@@ -50,57 +51,71 @@ model Claim {
   originalText    String?
   language        String         @default("en")
   checkable       Boolean        @default(true)
-  aiVerdict       String         @default("UNVERIFIED")
+  embedding       Float[]
+  aiVerdict       Verdict        @default(UNVERIFIED)
   aiConfidence    Float          @default(0.0)
   aiReasoning     String?
-  finalVerdict    String?
+  finalVerdict    Verdict?
   finalNote       String?
   reviewedById    String?
   publishedAt     DateTime?
+  matchedClaimId  String?
+  similarityScore Float?
   repeatCount     Int            @default(1)
   topic           String?        @default("General")
   state           String?        @default("National")
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
+  matchedClaim    Claim?         @relation("ClaimMatches", fields: [matchedClaimId], references: [id])
+  matches         Claim[]        @relation("ClaimMatches")
   reviewedBy      User?          @relation("ReviewedClaims", fields: [reviewedById], references: [id])
   submission      Submission     @relation(fields: [submissionId], references: [id], onDelete: Cascade)
   evidence        Evidence[]
   reviewActions   ReviewAction[]
+
+  @@index([submissionId])
+  @@index([aiVerdict])
+  @@index([finalVerdict])
+  @@index([publishedAt])
+  @@index([topic])
+  @@index([state])
+  @@index([repeatCount])
 }
 
-// Module 3: Evidence Grounding (Vedant)
-// Kinds: OFFICIAL, FACT_CHECK, WEB, IMAGE
-// Stance: SUPPORTS, CONTRADICTS, NEUTRAL
 model Evidence {
-  id          String   @id @default(cuid())
+  id          String       @id @default(cuid())
   claimId     String
-  kind        String   @default("OFFICIAL")
+  kind        EvidenceKind
   sourceName  String
   url         String?
   title       String?
   snippet     String?
-  stance      String   @default("NEUTRAL")
-  retrievedAt DateTime @default(now())
-  createdAt   DateTime @default(now())
-  claim       Claim    @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  stance      Stance       @default(NEUTRAL)
+  retrievedAt DateTime     @default(now())
+  rawJson     Json?
+  createdAt   DateTime     @default(now())
+  claim       Claim        @relation(fields: [claimId], references: [id], onDelete: Cascade)
+
+  @@index([claimId])
+  @@index([kind])
+  @@index([stance])
 }
 
-// Module 4: Human Review Actions (Ayush)
-// Actions: APPROVE, OVERRIDE, ESCALATE, NOTE
-model ReviewAction {
-  id          String   @id @default(cuid())
-  claimId     String
-  reviewerId  String
-  action      String   @default("APPROVE")
-  fromVerdict String?
-  toVerdict   String?
-  note        String?
-  createdAt   DateTime @default(now())
-  claim       Claim    @relation(fields: [claimId], references: [id], onDelete: Cascade)
-  reviewer    User     @relation("ReviewerActions", fields: [reviewerId], references: [id], onDelete: Cascade)
+model ImageAnalysis {
+  id                String     @id @default(cuid())
+  submissionId      String     @unique
+  ocrText           String?
+  exifJson          Json?
+  reverseSearchJson Json?
+  aiGeneratedScore  Float?
+  perceptualHash    String?
+  flags             String[]   @default([])
+  createdAt         DateTime   @default(now())
+  submission        Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([perceptualHash])
 }
 
-// Module 1: Authoritative Election Sources (Vaishnavi)
 model SourceProfile {
   id             String   @id @default(cuid())
   domain         String   @unique
@@ -109,29 +124,121 @@ model SourceProfile {
   notes          String?
   checkedAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+
+  @@index([domain])
+  @@index([reputationTier])
 }
 
-// Module 1: Audit Log for Security & Compliance (Vaishnavi)
+model ReviewAction {
+  id          String           @id @default(cuid())
+  claimId     String
+  reviewerId  String
+  action      ReviewActionType
+  fromVerdict Verdict?
+  toVerdict   Verdict?
+  note        String?
+  createdAt   DateTime         @default(now())
+  claim       Claim            @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  reviewer    User             @relation("ReviewerActions", fields: [reviewerId], references: [id], onDelete: Cascade)
+
+  @@index([claimId])
+  @@index([reviewerId])
+  @@index([createdAt])
+}
+
 model AuditLog {
-  id        String   @id @default(cuid())
-  actorType String   @default("SYSTEM")
+  id        String    @id @default(cuid())
+  actorType ActorType @default(SYSTEM)
   actorId   String?
   event     String
   entity    String
   entityId  String
-  metadata  String?
-  createdAt DateTime @default(now())
+  metadata  Json?
+  createdAt DateTime  @default(now())
+
+  @@index([actorType, actorId])
+  @@index([entity, entityId])
+  @@index([event])
+  @@index([createdAt])
 }
 
-// Module 3: Simple Pipeline Execution Status (Vedant)
 model PipelineRun {
-  id           String    @id @default(cuid())
-  submissionId String
-  step         String
-  status       String    @default("PENDING")
-  startedAt    DateTime  @default(now())
-  finishedAt   DateTime?
-  error        String?
-  createdAt    DateTime  @default(now())
-  submission   Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  id            String            @id @default(cuid())
+  submissionId  String
+  step          String
+  status        PipelineRunStatus @default(PENDING)
+  startedAt     DateTime          @default(now())
+  finishedAt    DateTime?
+  error         String?
+  promptVersion String?
+  createdAt     DateTime          @default(now())
+  submission    Submission        @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+  @@index([step])
+  @@index([status])
+}
+
+enum Role {
+  SUBMITTER
+  REVIEWER
+  ADMIN
+}
+
+enum SubmissionType {
+  LINK
+  TEXT
+  IMAGE
+}
+
+enum SubmissionStatus {
+  RECEIVED
+  PROCESSING
+  AI_SUGGESTED
+  IN_REVIEW
+  PUBLISHED
+  REJECTED
+  ESCALATED
+  FAILED
+}
+
+enum Verdict {
+  SUPPORTED
+  CONTRADICTED
+  MISLEADING
+  UNVERIFIED
+  NOT_CHECKABLE
+}
+
+enum EvidenceKind {
+  FACT_CHECK
+  WEB
+  OFFICIAL
+  SOURCE_CREDIBILITY
+  IMAGE
+}
+
+enum Stance {
+  SUPPORTS
+  CONTRADICTS
+  NEUTRAL
+}
+
+enum ReviewActionType {
+  APPROVE
+  OVERRIDE
+  ESCALATE
+  NOTE
+}
+
+enum ActorType {
+  SYSTEM
+  USER
+}
+
+enum PipelineRunStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
 }

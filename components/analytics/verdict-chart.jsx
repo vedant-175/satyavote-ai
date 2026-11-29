@@ -14,7 +14,7 @@ export function VerdictChart({ data = [] }) {
 
   if (!mounted) {
     return (
-      <div className="h-64 flex items-center justify-center text-xs text-slate-500">
+      <div className="h-64 flex items-center justify-center text-xs text-[#B9BBAF]">
         Loading chart...
       </div>
     );
@@ -32,7 +32,7 @@ export function VerdictChart({ data = [] }) {
 
   if (total === 0) {
     return (
-      <div className="h-64 flex items-center justify-center text-xs text-slate-500 border border-dashed border-slate-800 rounded-lg">
+      <div className="h-64 flex items-center justify-center text-xs text-[#B9BBAF] border border-dashed border-[#454D3E] rounded-lg">
         No published claims to analyze yet.
       </div>
     );
@@ -42,10 +42,10 @@ export function VerdictChart({ data = [] }) {
     if (active && payload && payload.length) {
       const d = payload[0].payload;
       return (
-        <div className="bg-slate-900 border border-slate-700 p-2.5 rounded-lg shadow-xl text-xs space-y-1">
-          <p className="font-bold text-slate-200">{d.name}</p>
-          <p className="text-slate-400">
-            Count: <span className="text-white font-mono font-semibold">{d.value}</span> ({d.percentage}%)
+        <div className="bg-[#1C211C] border border-[#454D3E] p-2.5 rounded-lg shadow-md text-xs space-y-1">
+          <p className="font-bold text-[#F1F0E8]">{d.name}</p>
+          <p className="text-[#B9BBAF]">
+            Count: <span className="text-[#F1F0E8] font-mono font-semibold">{d.value}</span> ({d.percentage}%)
           </p>
         </div>
       );
@@ -67,14 +67,14 @@ export function VerdictChart({ data = [] }) {
             dataKey="value"
           >
             {chartData.map((entry, index) => (
-              <Cell key={`cell-${index}`} fill={entry.color} stroke="#0f172a" strokeWidth={2} />
+              <Cell key={`cell-${index}`} fill={entry.color} stroke="#252A24" strokeWidth={2} />
             ))}
           </Pie>
           <Tooltip content={<CustomTooltip />} />
           <Legend
             verticalAlign="bottom"
             height={36}
-            formatter={(value) => <span className="text-xs text-slate-300">{value}</span>}
+            formatter={(value) => <span className="text-xs text-[#F1F0E8]">{value}</span>}
           />
         </PieChart>
       </ResponsiveContainer>

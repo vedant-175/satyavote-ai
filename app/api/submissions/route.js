@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { getCurrentUser } from "@/lib/security/rbac";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
@@ -14,7 +14,33 @@ export async function POST(req) {
   try {
     const clientIp = getClientIp(req);
     const currentUser = await getCurrentUser();
-    const rateLimitKey = currentUser?.id || clientIp;
+
+    // 1. Enforce authentication & role-based access control
+    if (!currentUser) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "UNAUTHORIZED",
+            message: "Authentication required. Please sign in as a citizen submitter to submit claims.",
+          },
+        },
+        { status: 401 }
+      );
+    }
+
+    if (currentUser.role !== "SUBMITTER" && currentUser.role !== "ADMIN") {
+      return NextResponse.json(
+        {
+          error: {
+            code: "FORBIDDEN",
+            message: "Access restricted: Reviewers cannot submit citizen claims.",
+          },
+        },
+        { status: 403 }
+      );
+    }
+
+    const rateLimitKey = currentUser.id || clientIp;
 
     // 1. Rate limiting (15 requests per minute per IP or User)
     const rateLimit = await checkRateLimit(rateLimitKey, { limit: 15, windowSeconds: 60 });
@@ -105,12 +131,17 @@ export async function POST(req) {
       },
     });
 
-    // 6. Trigger Asynchronous Background Verification Pipeline
-    setImmediate(() => {
+    // 6. Trigger Durable Post-Response Verification Pipeline
+    const runTask = () =>
       runVerificationPipeline(submission.id).catch((err) => {
         console.error(`[Background Worker] Pipeline failed for submission #${submission.id}:`, err);
       });
-    });
+
+    try {
+      after(runTask);
+    } catch {
+      setImmediate(runTask);
+    }
 
     return NextResponse.json(
       {

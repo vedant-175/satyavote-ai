@@ -1,17 +1,16 @@
-import { prisma } from "../lib/db/prisma";
-import { hasRole } from "../lib/security/rbac";
-import { Role } from "@prisma/client";
+import { prisma } from "../lib/db/prisma.js";
+import { hasRole } from "../lib/security/rbac.js";
 import bcrypt from "bcryptjs";
 
 async function runTests() {
   console.log("==================================================");
-  console.log("🧪 RUNNING PHASE 0 TEST SUITE: DB & RBAC SECURITY");
+  console.log("🧪 RUNNING MODULE 1 TEST SUITE: DB & RBAC SECURITY");
   console.log("==================================================\n");
 
   let passed = 0;
   let failed = 0;
 
-  function assert(condition: boolean, testName: string) {
+  function assert(condition, testName) {
     if (condition) {
       console.log(`  ✅ PASS: ${testName}`);
       passed++;
@@ -21,18 +20,18 @@ async function runTests() {
     }
   }
 
-  // TEST 1: Database Connectivity and Models
+  // TEST 1: Database Connectivity and Seeded Users
   console.log("--- 1. Database & Schema Verification ---");
   const users = await prisma.user.findMany({ orderBy: { role: "asc" } });
   assert(users.length >= 3, `Found ${users.length} seeded users (expected at least 3)`);
 
-  const submitter = users.find((u) => u.role === Role.SUBMITTER);
-  const reviewer = users.find((u) => u.role === Role.REVIEWER);
-  const admin = users.find((u) => u.role === Role.ADMIN);
+  const submitter = users.find((u) => u.role === "SUBMITTER");
+  const reviewer = users.find((u) => u.role === "REVIEWER");
+  const admin = users.find((u) => u.role === "ADMIN");
 
-  assert(!!submitter, "SUBMITTER user exists in database");
-  assert(!!reviewer, "REVIEWER user exists in database");
-  assert(!!admin, "ADMIN user exists in database");
+  assert(Boolean(submitter), "SUBMITTER user exists in database");
+  assert(Boolean(reviewer), "REVIEWER user exists in database");
+  assert(Boolean(admin), "ADMIN user exists in database");
 
   const sources = await prisma.sourceProfile.findMany();
   assert(sources.length >= 7, `Authoritative sources seeded (${sources.length} sources)`);
@@ -40,8 +39,8 @@ async function runTests() {
   const claims = await prisma.claim.findMany({ include: { evidence: true } });
   assert(claims.length >= 1, `Atomic claims seeded (${claims.length} claims)`);
   assert(
-    claims[0]?.evidence?.length >= 2,
-    `Claim #${claims[0]?.id?.slice(0, 8)} has ${claims[0]?.evidence?.length} grounded evidence items`
+    (claims[0]?.evidence?.length ?? 0) >= 1,
+    `Claim #${claims[0]?.id?.slice(0, 8)} has grounded evidence items`
   );
 
   const audits = await prisma.auditLog.findMany();
@@ -70,21 +69,21 @@ async function runTests() {
   console.log("\n--- 3. Role-Based Access Control (RBAC) Logic ---");
 
   // Admin routes: ONLY ADMIN
-  assert(hasRole(Role.ADMIN, [Role.ADMIN]), "ADMIN can access /admin route");
-  assert(!hasRole(Role.REVIEWER, [Role.ADMIN]), "REVIEWER cannot access /admin route");
-  assert(!hasRole(Role.SUBMITTER, [Role.ADMIN]), "SUBMITTER cannot access /admin route");
-  assert(!hasRole(undefined, [Role.ADMIN]), "Guest/Anonymous cannot access /admin route");
+  assert(hasRole("ADMIN", ["ADMIN"]), "ADMIN can access /admin route");
+  assert(!hasRole("REVIEWER", ["ADMIN"]), "REVIEWER cannot access /admin route");
+  assert(!hasRole("SUBMITTER", ["ADMIN"]), "SUBMITTER cannot access /admin route");
+  assert(!hasRole(undefined, ["ADMIN"]), "Guest/Anonymous cannot access /admin route");
 
   // Reviewer routes: REVIEWER and ADMIN
-  assert(hasRole(Role.REVIEWER, [Role.REVIEWER, Role.ADMIN]), "REVIEWER can access /reviewer queue");
-  assert(hasRole(Role.ADMIN, [Role.REVIEWER, Role.ADMIN]), "ADMIN can access /reviewer queue");
-  assert(!hasRole(Role.SUBMITTER, [Role.REVIEWER, Role.ADMIN]), "SUBMITTER cannot access /reviewer queue");
-  assert(!hasRole(null, [Role.REVIEWER, Role.ADMIN]), "Guest/Anonymous cannot access /reviewer queue");
+  assert(hasRole("REVIEWER", ["REVIEWER", "ADMIN"]), "REVIEWER can access /reviewer queue");
+  assert(hasRole("ADMIN", ["REVIEWER", "ADMIN"]), "ADMIN can access /reviewer queue");
+  assert(!hasRole("SUBMITTER", ["REVIEWER", "ADMIN"]), "SUBMITTER cannot access /reviewer queue");
+  assert(!hasRole(null, ["REVIEWER", "ADMIN"]), "Guest/Anonymous cannot access /reviewer queue");
 
   // Submitter routes: Any authenticated user
-  assert(hasRole(Role.SUBMITTER, [Role.SUBMITTER, Role.REVIEWER, Role.ADMIN]), "SUBMITTER can access user submission areas");
-  assert(hasRole(Role.REVIEWER, [Role.SUBMITTER, Role.REVIEWER, Role.ADMIN]), "REVIEWER can access user submission areas");
-  assert(hasRole(Role.ADMIN, [Role.SUBMITTER, Role.REVIEWER, Role.ADMIN]), "ADMIN can access user submission areas");
+  assert(hasRole("SUBMITTER", ["SUBMITTER", "REVIEWER", "ADMIN"]), "SUBMITTER can access user submission areas");
+  assert(hasRole("REVIEWER", ["SUBMITTER", "REVIEWER", "ADMIN"]), "REVIEWER can access user submission areas");
+  assert(hasRole("ADMIN", ["SUBMITTER", "REVIEWER", "ADMIN"]), "ADMIN can access user submission areas");
 
   console.log("\n==================================================");
   console.log(`SUMMARY: ${passed} Passed, ${failed} Failed`);

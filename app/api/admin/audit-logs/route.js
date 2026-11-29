@@ -28,9 +28,9 @@ export async function GET(req) {
     }
     if (search) {
       where.OR = [
-        { event: { contains: search, mode: "insensitive" } },
-        { entityId: { contains: search, mode: "insensitive" } },
-        { actorId: { contains: search, mode: "insensitive" } },
+        { event: { contains: search } },
+        { entityId: { contains: search } },
+        { actorId: { contains: search } },
       ];
     }
 

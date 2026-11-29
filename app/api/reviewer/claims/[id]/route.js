@@ -30,7 +30,6 @@ export async function GET(req, { params }) {
         },
         submission: {
           include: {
-            imageAnalysis: true,
             claims: {
               select: {
                 id: true,

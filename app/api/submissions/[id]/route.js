@@ -26,7 +26,6 @@ export async function GET(_req, { params }) {
           },
           orderBy: { createdAt: "asc" },
         },
-        imageAnalysis: true,
         pipelineRuns: {
           orderBy: { startedAt: "asc" },
         },

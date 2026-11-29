@@ -1,75 +1,54 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ShieldCheck, LogIn, LogOut, CheckCircle2, AlertTriangle, Globe } from "lucide-react";
+import { Shield, LogOut, Menu, X, LayoutDashboard } from "lucide-react";
+import { signOut } from "next-auth/react";
 import { useLanguage } from "@/lib/i18n/context";
 
 export function Navbar({ user }) {
   const pathname = usePathname();
-  const { language, setLanguage, t } = useLanguage();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { language, setLanguage } = useLanguage();
+  const isLoginPage = pathname === "/login";
 
+  // Navigation bar links: Home, Public Claims, Analytics & Trends, Methodology
   const navLinks = [
-    { href: "/", label: t.nav.home },
-    { href: "/claims", label: t.nav.publicClaims },
-    { href: "/submit", label: t.nav.submitInfo },
-    { href: "/analytics", label: t.nav.analytics },
-    { href: "/methodology", label: t.nav.methodology },
+    { href: "/", label: "Home" },
+    { href: "/claims", label: "Public Claims" },
+    { href: "/analytics", label: "Analytics & Trends" },
+    { href: "/methodology", label: "Methodology" },
   ];
-
-  const languages = [
-    { code: "en", label: "EN" },
-    { code: "hi", label: "हिन्दी" },
-    { code: "pa", label: "ਪੰਜਾਬੀ" },
-  ];
-
-  const getRoleBadge = (role) => {
-    switch (role) {
-      case "ADMIN":
-        return "bg-purple-900/60 text-purple-300 border-purple-700";
-      case "REVIEWER":
-        return "bg-amber-900/60 text-amber-300 border-amber-700";
-      case "SUBMITTER":
-        return "bg-blue-900/60 text-blue-300 border-blue-700";
-      default:
-        return "bg-slate-800 text-slate-400 border-slate-700";
-    }
-  };
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-slate-800 bg-slate-950/85 backdrop-blur-md">
-      <div className="bg-slate-900 border-b border-slate-800/80 px-4 py-1.5 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
-        <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-        <span>{t.prototypeDisclaimer}</span>
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
-        <Link href="/" className="flex items-center gap-2.5 group shrink-0">
-          <div className="w-9 h-9 rounded-lg bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 group-hover:scale-105 transition-transform">
-            <ShieldCheck className="w-5 h-5 text-blue-400" />
+    <header className="sticky top-0 z-50 w-full border-b border-[#454D3E] bg-[#22271F] text-[#F1F0E8]">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-15 flex items-center justify-between gap-4">
+        {/* Left: Brand Identity */}
+        <Link
+          href="/"
+          className="flex items-center gap-2.5 text-[#F1F0E8] hover:text-[#A3D995] transition-colors shrink-0"
+        >
+          <div className="w-7 h-7 rounded-md bg-[#252A24] border border-[#454D3E] flex items-center justify-center text-[#F1F0E8] shadow-xs">
+            <Shield className="w-3.5 h-3.5 text-[#A3D995]" />
           </div>
-          <div>
-            <div className="font-bold text-slate-100 tracking-tight leading-tight flex items-center gap-1.5">
-              <span>{t.appName}</span>
-              <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400 font-mono border border-blue-500/30">
-                AI Platform
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400 leading-tight hidden sm:block">{t.appSubtitle}</p>
-          </div>
+          <span className="font-semibold text-sm tracking-tight text-[#F1F0E8]">
+            SatyaVote AI
+          </span>
         </Link>
 
-        <nav className="hidden lg:flex items-center gap-1">
+        {/* Center: Navigation Links */}
+        <nav className="hidden md:flex items-center gap-1 text-xs">
           {navLinks.map((link) => {
             const isActive = pathname === link.href;
             return (
               <Link
                 key={link.href}
                 href={link.href}
-                className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                className={`px-3 py-1.5 rounded-md transition-colors ${
                   isActive
-                    ? "text-blue-400 bg-blue-500/10 border border-blue-500/20"
-                    : "text-slate-300 hover:text-white hover:bg-slate-800/60"
+                    ? "text-[#F1F0E8] bg-[#2D332C] font-semibold border border-[#454D3E]"
+                    : "text-[#B9BBAF] hover:text-[#F1F0E8] hover:bg-[#252A24] font-medium"
                 }`}
               >
                 {link.label}
@@ -77,91 +56,146 @@ export function Navbar({ user }) {
             );
           })}
 
-          {(user?.role === "REVIEWER" || user?.role === "ADMIN") && (
+          {/* Role-based navigation for Citizen Submitter */}
+          {user?.role === "SUBMITTER" && (
             <Link
-              href="/reviewer"
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors flex items-center gap-1.5 ${
-                pathname.startsWith("/reviewer")
-                  ? "text-amber-400 bg-amber-500/10 border border-amber-500/20"
-                  : "text-amber-300/80 hover:text-amber-300 hover:bg-amber-950/40"
+              href="/dashboard"
+              className={`px-3 py-1.5 rounded-md transition-colors flex items-center gap-1.5 ${
+                pathname.startsWith("/dashboard")
+                  ? "text-[#F1F0E8] bg-[#2D332C] font-semibold border border-[#454D3E]"
+                  : "text-[#A3D995] hover:text-[#F1F0E8] hover:bg-[#252A24] font-medium"
               }`}
             >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>{t.nav.reviewQueue}</span>
+              <LayoutDashboard className="w-3.5 h-3.5" />
+              <span>Dashboard</span>
             </Link>
           )}
 
-          {user?.role === "ADMIN" && (
+          {/* Role-based navigation for Reviewer */}
+          {user?.role === "REVIEWER" && (
             <Link
-              href="/admin"
-              className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                pathname.startsWith("/admin")
-                  ? "text-purple-400 bg-purple-500/10 border border-purple-500/20"
-                  : "text-purple-300/80 hover:text-purple-300 hover:bg-purple-950/40"
+              href="/reviewer"
+              className={`px-3 py-1.5 rounded-md transition-colors ${
+                pathname.startsWith("/reviewer")
+                  ? "text-[#F1F0E8] bg-[#2D332C] font-semibold border border-[#454D3E]"
+                  : "text-[#A3D995] hover:text-[#F1F0E8] hover:bg-[#252A24] font-medium"
               }`}
             >
-              {t.nav.adminPortal}
+              Review Queue
             </Link>
           )}
         </nav>
 
-        <div className="flex items-center gap-2 sm:gap-3">
-          <div className="flex items-center bg-slate-900 border border-slate-800 rounded-lg p-0.5" role="group" aria-label="Select Language">
-            <div className="px-1.5 text-slate-400 hidden sm:block">
-              <Globe className="w-3.5 h-3.5" />
-            </div>
-            {languages.map((lang) => (
-              <button
-                key={lang.code}
-                onClick={() => setLanguage(lang.code)}
-                className={`px-2 py-1 text-xs font-medium rounded-md transition-all ${
-                  language === lang.code
-                    ? "bg-blue-600 text-white font-semibold shadow-sm"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-                aria-pressed={language === lang.code}
-              >
-                {lang.label}
-              </button>
-            ))}
+        {/* Right: Language selection & Auth Action */}
+        <div className="flex items-center gap-3">
+          {/* Language Selection */}
+          <div className="relative">
+            <select
+              value={language}
+              onChange={(e) => setLanguage(e.target.value)}
+              className="px-2.5 py-1 text-xs rounded-md bg-[#252A24] border border-[#454D3E] text-[#F1F0E8] hover:bg-[#2D332C] focus:outline-none focus:border-[#788766] cursor-pointer transition-colors shadow-xs"
+              aria-label="Language selection"
+            >
+              <option value="en" className="bg-[#252A24] text-[#F1F0E8]">English</option>
+              <option value="hi" className="bg-[#252A24] text-[#F1F0E8]">हिंदी</option>
+              <option value="pa" className="bg-[#252A24] text-[#F1F0E8]">ਪੰਜਾਬੀ</option>
+            </select>
           </div>
 
+          {/* User Controls or Login Button */}
           {user ? (
-            <div className="flex items-center gap-2 sm:gap-3">
-              <div className="hidden sm:flex flex-col text-right">
-                <span className="text-xs font-medium text-slate-200 truncate max-w-[120px]">{user.name || user.email}</span>
-                <span
-                  className={`text-[10px] uppercase font-mono px-1.5 py-0.2 rounded border w-fit ml-auto ${getRoleBadge(
-                    user.role
-                  )}`}
-                >
-                  {user.role}
-                </span>
-              </div>
-              <form action="/api/auth/signout" method="POST">
-                <button
-                  type="submit"
-                  className="px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 flex items-center gap-1.5 transition-colors cursor-pointer"
-                  title="Sign Out"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{t.nav.logout}</span>
-                </button>
-              </form>
+            <div className="flex items-center gap-2.5">
+              <span className="text-xs text-[#B9BBAF] truncate max-w-[120px] hidden sm:inline" title={user.email}>
+                {user.name || user.email}
+              </span>
+              <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-[#1C211C] border border-[#454D3E] text-[#A3D995]">
+                {user.role}
+              </span>
+              <button
+                type="button"
+                onClick={() => signOut({ callbackUrl: "/" })}
+                className="px-2.5 py-1 text-xs rounded-md bg-[#252A24] hover:bg-[#2D332C] text-[#F1F0E8] border border-[#454D3E] transition-colors cursor-pointer flex items-center gap-1 shadow-xs"
+                title="Sign Out"
+              >
+                <LogOut className="w-3 h-3 text-[#B9BBAF]" />
+                <span className="hidden sm:inline">Logout</span>
+              </button>
             </div>
-          ) : (
-            <div className="flex items-center gap-2">
+          ) : !isLoginPage ? (
+            <Link
+              href="/login"
+              className="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] transition-colors shadow-xs"
+            >
+              Login
+            </Link>
+          ) : null}
+
+          {/* Mobile menu toggle */}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            className="p-1.5 rounded-md bg-[#252A24] border border-[#454D3E] text-[#F1F0E8] hover:bg-[#2D332C] md:hidden cursor-pointer"
+            aria-label="Toggle navigation"
+          >
+            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile Drawer */}
+      {mobileMenuOpen && (
+        <div className="md:hidden border-t border-[#454D3E] bg-[#22271F] px-4 pt-3 pb-4 space-y-1">
+          {navLinks.map((link) => {
+            const isActive = pathname === link.href;
+            return (
+              <Link
+                key={link.href}
+                href={link.href}
+                onClick={() => setMobileMenuOpen(false)}
+                className={`block px-3 py-2 rounded-md text-xs transition-colors ${
+                  isActive
+                    ? "text-[#F1F0E8] bg-[#2D332C] font-semibold border border-[#454D3E]"
+                    : "text-[#B9BBAF] hover:text-[#F1F0E8] hover:bg-[#252A24] font-medium"
+                }`}
+              >
+                {link.label}
+              </Link>
+            );
+          })}
+
+          {user?.role === "SUBMITTER" && (
+            <Link
+              href="/dashboard"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block px-3 py-2 rounded-md text-xs text-[#A3D995] hover:bg-[#252A24] font-medium"
+            >
+              Dashboard
+            </Link>
+          )}
+
+          {user?.role === "REVIEWER" && (
+            <Link
+              href="/reviewer"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block px-3 py-2 rounded-md text-xs text-[#A3D995] hover:bg-[#252A24] font-medium"
+            >
+              Review Queue
+            </Link>
+          )}
+
+          {!user && !isLoginPage && (
+            <div className="pt-2">
               <Link
                 href="/login"
-                className="px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-1.5 shadow-sm transition-all"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block text-center px-3 py-2 rounded-md text-xs font-semibold bg-[#788766] hover:bg-[#899776] text-[#F1F0E8]"
               >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>{t.nav.login}</span>
+                Login
               </Link>
             </div>
           )}
         </div>
-      </div>
+      )}
     </header>
   );
 }

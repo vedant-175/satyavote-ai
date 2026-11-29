@@ -46,3 +46,7 @@ next-env.d.ts
 !.env.example
 *.dump
 *.backup
+# Local SQLite databases
+*.db
+*.sqlite
+*.sqlite3

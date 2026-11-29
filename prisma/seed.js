@@ -1,15 +1,14 @@
-const { PrismaClient } = require("@prisma/client");
-const bcrypt = require("bcryptjs");
+import { PrismaClient } from "@prisma/client";
+import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log("🌱 Starting database seeding...");
+  console.log("🌱 Starting database seeding (SQLite)...");
 
   // 1. Clean existing records for idempotent runs
   await prisma.reviewAction.deleteMany();
   await prisma.evidence.deleteMany();
-  await prisma.imageAnalysis.deleteMany();
   await prisma.pipelineRun.deleteMany();
   await prisma.claim.deleteMany();
   await prisma.submission.deleteMany();
@@ -23,7 +22,7 @@ async function main() {
   const reviewerPassword = await bcrypt.hash("Reviewer@123", salt);
   const adminPassword = await bcrypt.hash("Admin@123", salt);
 
-  // 3. Seed Demo Users (One per role)
+  // 3. Seed Demo Users (One per role) - Module 1: Vaishnavi
   const submitter = await prisma.user.create({
     data: {
       name: "Aarav Sharma (Citizen)",
@@ -107,7 +106,7 @@ async function main() {
   }
   console.log(`✅ Seeded ${sourceProfiles.length} authoritative source profiles.`);
 
-  // 5. Seed Published Certified Claims for Public Library Demo
+  // 5. Seed Published Certified Claims for Public Library Demo - Module 2 & 4
   const sub1 = await prisma.submission.create({
     data: {
       type: "TEXT",
@@ -124,7 +123,6 @@ async function main() {
       text: "Citizens without a physical voter ID card cannot vote under any circumstances.",
       language: "en",
       checkable: true,
-      embedding: [0.012, -0.045, 0.089, -0.003],
       topic: "Voter Identification & Rolls",
       state: "National",
       repeatCount: 14,
@@ -144,28 +142,28 @@ async function main() {
         claimId: claim1.id,
         kind: "OFFICIAL",
         sourceName: "Election Commission of India (ECI)",
-        url: "https://eci.gov.in/voter-education/faq/",
-        title: "Voting without EPIC (Voter ID Card) Statutory FAQ",
-        snippet: "If your name is on the electoral roll, you can cast your vote by presenting any of the 12 approved alternative photo ID documents.",
+        url: "https://eci.gov.in/electoral-roll/valid-documents-for-voting",
+        title: "ECI Order on Alternative Identity Documents for Voting",
+        snippet: "Electors whose names appear in the electoral roll can produce any of the 12 specified photo identity documents if EPIC is not available.",
         stance: "CONTRADICTS",
       },
       {
         claimId: claim1.id,
         kind: "FACT_CHECK",
         sourceName: "PIB Fact Check Unit",
-        url: "https://pib.gov.in/factcheck",
-        title: "Clarification: Physical EPIC card is not mandatory for registered electors",
-        snippet: "Clarification: 12 alternative documents including Aadhaar card are valid for identity verification at the polling booth.",
+        url: "https://pib.gov.in/factcheck/voter-id-myth-debunk",
+        title: "PIB Fact Check: Physical Voter ID Card Not Mandatory If Enrolled",
+        snippet: "Claim stating voters without physical EPIC card will be turned away is FALSE. Aadhaar, Passport and 10 other IDs are valid.",
         stance: "CONTRADICTS",
       },
     ],
   });
 
-  // Second Published Claim: EVM Battery
+  // Second Published Claim: EVM Hacking Claim
   const sub2 = await prisma.submission.create({
     data: {
       type: "TEXT",
-      rawText: "EVMs with 99% battery charge are pre-programmed with tampered votes.",
+      rawText: "Wireless Wi-Fi microchip discovered inside M3 voting machines enables remote vote manipulation.",
       language: "en",
       status: "PUBLISHED",
       submitterId: submitter.id,
@@ -175,40 +173,50 @@ async function main() {
   const claim2 = await prisma.claim.create({
     data: {
       submissionId: sub2.id,
-      text: "EVM machines with 99% battery charge have been pre-programmed with biased votes.",
+      text: "Indian EVMs have wireless Wi-Fi and Bluetooth capabilities allowing remote alteration of vote counts.",
       language: "en",
       checkable: true,
-      embedding: [0.05, 0.12, -0.03, 0.08],
       topic: "EVM & Voting Technology",
       state: "National",
-      repeatCount: 8,
+      repeatCount: 22,
       aiVerdict: "CONTRADICTED",
-      aiConfidence: 0.96,
-      aiReasoning: "ECI manual clarifies control unit battery provides power only and holds no programmatic or logic connection to counting memory.",
+      aiConfidence: 0.99,
+      aiReasoning: "Technical Expert Committee documentation and Supreme Court judgements confirm EVMs are stand-alone non-networked devices.",
       finalVerdict: "CONTRADICTED",
-      finalNote: "ECI technical compendium confirms Control Unit battery is an off-the-shelf standard alkaline power pack powering the display. It has zero data bus or micro-controller write access to vote memory chips.",
+      finalNote: "Debunked: Indian M3 EVMs are standalone machines without wireless, Bluetooth, or internet hardware components. Confirmed by Supreme Court of India.",
       reviewedById: reviewer.id,
-      publishedAt: new Date(Date.now() - 3600000 * 12),
+      publishedAt: new Date(Date.now() - 3600000 * 18),
     },
   });
 
-  await prisma.evidence.create({
-    data: {
-      claimId: claim2.id,
-      kind: "OFFICIAL",
-      sourceName: "Election Commission of India (ECI)",
-      url: "https://eci.gov.in/evm-faq",
-      title: "Technical FAQ on EVM Battery & Standalone Security Architecture",
-      snippet: "Control unit battery only provides 7.5V electric current to LCD screen and buzzer. Memory chips are one-time programmable (OTP) and immutable.",
-      stance: "CONTRADICTS",
-    },
+  await prisma.evidence.createMany({
+    data: [
+      {
+        claimId: claim2.id,
+        kind: "OFFICIAL",
+        sourceName: "ECI Technical Expert Committee Report",
+        url: "https://eci.gov.in/evm-security-features",
+        title: "Status Paper on Electronic Voting Machine (EVM) Edition 4",
+        snippet: "Indian EVMs are standalone, battery-operated computers with no communication capability via Internet, Wi-Fi, or Bluetooth.",
+        stance: "CONTRADICTS",
+      },
+      {
+        claimId: claim2.id,
+        kind: "FACT_CHECK",
+        sourceName: "BOOM FactCheck",
+        url: "https://boomlive.in/fact-check/evm-bluetooth-hack-hoax",
+        title: "Viral Bluetooth EVM Hack Video Fact Checked",
+        snippet: "Technical inspection reveals the smartphone video was detecting nearby consumer wireless headphones, not the voting unit.",
+        stance: "CONTRADICTS",
+      },
+    ],
   });
 
-  // Third Published Claim: Maharashtra Polling Hours
+  // Third Published Claim: Valid Official Rule (SUPPORTED)
   const sub3 = await prisma.submission.create({
     data: {
       type: "TEXT",
-      rawText: "Voting hours in rural Gadchiroli polling booths conclude at 3 PM due to daylight security protocol.",
+      rawText: "Polling booth queues inside station before 6 PM are legally guaranteed right to cast ballot.",
       language: "en",
       status: "PUBLISHED",
       submitterId: submitter.id,
@@ -218,20 +226,19 @@ async function main() {
   const claim3 = await prisma.claim.create({
     data: {
       submissionId: sub3.id,
-      text: "Voting hours in designated remote booths in Gadchiroli close at 3 PM.",
+      text: "Every registered voter standing inside the polling station queue at official closing time must be allowed to vote.",
       language: "en",
       checkable: true,
-      embedding: [-0.02, 0.04, 0.11, 0.01],
-      topic: "Polling Operations & Schedule",
-      state: "Maharashtra",
-      repeatCount: 3,
+      topic: "Polling Station Guidelines",
+      state: "National",
+      repeatCount: 8,
       aiVerdict: "SUPPORTED",
-      aiConfidence: 0.94,
-      aiReasoning: "Chief Electoral Officer Maharashtra official circular sets modified voting hours for sensitive forest constituencies.",
+      aiConfidence: 0.96,
+      aiReasoning: "Explicitly backed by statutory Rule 43 of the Conduct of Elections Rules 1961.",
       finalVerdict: "SUPPORTED",
-      finalNote: "Verified: Maharashtra CEO notification mandates 7 AM to 3 PM for designated interior left-wing affected polling booths for security personnel escort.",
+      finalNote: "Verified: Presiding Officer issues numbered slips to all electors present in the queue at closing hour, ensuring every queued elector can cast their vote.",
       reviewedById: reviewer.id,
-      publishedAt: new Date(Date.now() - 3600000 * 4),
+      publishedAt: new Date(Date.now() - 3600000 * 6),
     },
   });
 
@@ -239,15 +246,15 @@ async function main() {
     data: {
       claimId: claim3.id,
       kind: "OFFICIAL",
-      sourceName: "CEO Maharashtra Gazette",
-      url: "https://ceomaharashtra.gov.in/notifications",
-      title: "Statutory Order on Polling Hours for Remote Booths",
-      snippet: "In exercise of powers under Section 56 of RP Act 1951, poll hours fixed from 7:00 AM to 3:00 PM for sensitive booths.",
+      sourceName: "Handbook for Presiding Officers 2024 (ECI)",
+      url: "https://eci.gov.in/files/file/handbook-presiding-officers",
+      title: "Closing of Poll Guidelines (Chapter XVI)",
+      snippet: "All electors present at the polling station at the hour fixed for the close of the poll are entitled to cast their votes. Numbered slips shall be distributed.",
       stance: "SUPPORTS",
     },
   });
 
-  // Fourth Published Claim: Multilingual Hindi Misleading EVM Video
+  // Fourth Published Claim: Hindi Multilingual Misleading Claim
   const sub4 = await prisma.submission.create({
     data: {
       type: "TEXT",
@@ -265,13 +272,12 @@ async function main() {
       originalText: "निजी वाहनों का उपयोग मतदान समाप्ति के बाद ईवीएम ले जाने के लिए किया गया।",
       language: "hi",
       checkable: true,
-      embedding: [0.03, -0.01, 0.09, 0.04],
       topic: "EVM & Voting Technology",
       state: "National",
       repeatCount: 5,
       aiVerdict: "MISLEADING",
       aiConfidence: 0.88,
-      aiReasoning: "Forensic image & video analysis detected recycled historical footage from 2019 attributed deceptively to current polling day.",
+      aiReasoning: "Forensic image and video analysis detected recycled historical footage from 2019 attributed deceptively to current election.",
       finalVerdict: "MISLEADING",
       finalNote: "Misleading: Video dates back to 2019 Assam election following an official vehicle breakdown. It has been recirculated out of context.",
       reviewedById: reviewer.id,
@@ -279,30 +285,19 @@ async function main() {
     },
   });
 
-  await prisma.evidence.createMany({
-    data: [
-      {
-        claimId: claim4.id,
-        kind: "FACT_CHECK",
-        sourceName: "BOOM FactCheck Hindi",
-        url: "https://boomlive.in/hindi/evm-recycled-video-debunk",
-        title: "पुराना 2019 वीडियो हालिया चुनाव का बताकर भ्रामक दावे के साथ वायरल",
-        snippet: "जांच में पाया गया कि यह वीडियो 2019 का है और इसका वर्तमान चुनाव से कोई संबंध नहीं है।",
-        stance: "CONTRADICTS",
-      },
-      {
-        claimId: claim4.id,
-        kind: "IMAGE",
-        sourceName: "Forensic Media Verification",
-        url: "https://eci.gov.in/factcheck",
-        title: "Perceptual Hash Duplicate Match: Earliest Recorded 2019-04-18",
-        snippet: "Keyframes match archived footage from 2019 Lok Sabha phase 2.",
-        stance: "CONTRADICTS",
-      },
-    ],
+  await prisma.evidence.create({
+    data: {
+      claimId: claim4.id,
+      kind: "FACT_CHECK",
+      sourceName: "BOOM FactCheck Hindi",
+      url: "https://boomlive.in/hindi/evm-recycled-video-debunk",
+      title: "पुराना 2019 वीडियो हालिया चुनाव का बताकर भ्रामक दावे के साथ वायरल",
+      snippet: "जांच में पाया गया कि यह वीडियो 2019 का है और इसका वर्तमान चुनाव से कोई संबंध नहीं है।",
+      stance: "CONTRADICTS",
+    },
   });
 
-  // Fifth Published Claim: Multilingual Punjabi Home Voting
+  // Fifth Published Claim: Punjabi Multilingual Home Voting
   const sub5 = await prisma.submission.create({
     data: {
       type: "TEXT",
@@ -320,7 +315,6 @@ async function main() {
       originalText: "85 ਸਾਲ ਅਤੇ ਇਸ ਤੋਂ ਵੱਧ ਉਮਰ ਦੇ ਬਜ਼ੁਰਗ ਨਾਗਰਿਕ ਘਰ ਬੈਠੇ ਵੋਟ ਪਾ ਸਕਦੇ ਹਨ।",
       language: "pa",
       checkable: true,
-      embedding: [-0.01, 0.08, 0.03, -0.05],
       topic: "Voter Identification & Rolls",
       state: "Punjab",
       repeatCount: 4,
@@ -346,7 +340,36 @@ async function main() {
     },
   });
 
-  // 6. Log Initial Seed in AuditLog
+  // 6. Seed a pending claim in reviewer queue for testing human review
+  const pendingSub = await prisma.submission.create({
+    data: {
+      type: "TEXT",
+      rawText: "Voter slips issued by political parties are accepted as proof of identity at polling booths.",
+      language: "en",
+      status: "IN_REVIEW",
+      submitterId: submitter.id,
+    },
+  });
+
+  await prisma.claim.create({
+    data: {
+      submissionId: pendingSub.id,
+      text: "Political party unofficial identity slips can be used as proof of voter identity inside the booth.",
+      language: "en",
+      checkable: true,
+      topic: "Voter Identification & Rolls",
+      state: "National",
+      repeatCount: 1,
+      aiVerdict: "CONTRADICTED",
+      aiConfidence: 0.92,
+      aiReasoning: "Party slips only contain roll serial number and do not qualify as photographic identity proof.",
+      finalVerdict: null, // Pending reviewer adjudication
+      reviewedById: null,
+      publishedAt: null,
+    },
+  });
+
+  // 7. Log Initial Seed in AuditLog
   await prisma.auditLog.create({
     data: {
       actorType: "SYSTEM",
@@ -355,7 +378,6 @@ async function main() {
       entity: "SYSTEM",
       entityId: "INIT",
       metadata: {
-        timestamp: new Date().toISOString(),
         demoUsers: 3,
         sources: sourceProfiles.length,
         publishedClaims: 5,
@@ -364,7 +386,7 @@ async function main() {
     },
   });
 
-  console.log("🎉 Seeding completed successfully with certified published election claims!");
+  console.log("🎉 Seeding completed successfully with PostgreSQL!");
 }
 
 main()

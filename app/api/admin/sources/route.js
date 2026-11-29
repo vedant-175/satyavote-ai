@@ -15,8 +15,8 @@ export async function GET(req) {
     const where = {};
     if (search) {
       where.OR = [
-        { domain: { contains: search, mode: "insensitive" } },
-        { notes: { contains: search, mode: "insensitive" } },
+        { domain: { contains: search } },
+        { notes: { contains: search } },
       ];
     }
     if (tier && tier !== "ALL") {

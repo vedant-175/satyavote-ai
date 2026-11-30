@@ -924,6 +924,35 @@ export default function SubmissionResultPage({ params }) {
                   </div>
                 </div>
 
+                {/* Confidence Score Basis Explanation (Phase 4 Transparency) */}
+                {claim.aiConfidence > 0 && claim.v2Metadata?.confidenceMeta && (
+                  <div className="p-3 rounded-lg bg-[#252A24] border border-[#454D3E] text-[11px] text-[#B9BBAF] space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono uppercase text-[10px] font-semibold text-[#86BF78]">
+                        Confidence Basis ({claim.v2Metadata.confidenceMeta.kind || "INTERNAL_HEURISTIC_ESTIMATE"})
+                      </span>
+                      <span className="font-mono text-[10px] text-[#B9BBAF]">
+                        Evidence Quality: {Math.round((claim.v2Metadata.confidenceMeta.evidenceQualityScore || 0) * 100)}%
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#B9BBAF] leading-snug">
+                      {claim.v2Metadata.confidenceMeta.note}
+                    </p>
+                    {claim.v2Metadata.confidenceMeta.factors && claim.v2Metadata.confidenceMeta.factors.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {claim.v2Metadata.confidenceMeta.factors.map((f, idx) => (
+                          <span
+                            key={idx}
+                            className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1C211C] text-[#F1F0E8] border border-[#454D3E]"
+                          >
+                            {f}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Claim Statement Heading */}
                 <div className="py-1 space-y-2">
                   <span className="text-[10px] font-mono uppercase tracking-wider text-[#B9BBAF] block mb-1">
@@ -994,11 +1023,16 @@ export default function SubmissionResultPage({ params }) {
 
                 {/* AI Grounded Reasoning (Clean neutral card) */}
                 {claim.aiReasoning && !claim.finalNote && (
-                  <div className="rounded-lg bg-[#252A24] border border-[#454D3E] p-4 space-y-2">
-                    <span className="text-[11px] uppercase font-mono font-bold text-[#86BF78] flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-[#86BF78]" />
-                      <span>Deterministic Arbitration & AI Preliminary Reasoning:</span>
-                    </span>
+                  <div className="rounded-lg bg-[#252A24] border border-[#454D3E] border-l-4 border-l-[#E5A963] p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-[11px] uppercase font-mono font-bold text-[#E5A963] flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-[#E5A963]" />
+                        <span>AI-Generated Preliminary Arbitration (Unreviewed):</span>
+                      </span>
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#332515] text-[#E5A963] border border-[#57432B]">
+                        PRELIMINARY AI FINDING
+                      </span>
+                    </div>
                     <p className="text-xs text-[#B9BBAF] leading-relaxed pl-5">
                       {claim.aiReasoning}
                     </p>
@@ -1014,16 +1048,26 @@ export default function SubmissionResultPage({ params }) {
 
                 {/* Retrieved Grounding Evidence Sources */}
                 <div className="pt-3 border-t border-[#454D3E] space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <span className="text-xs font-bold uppercase tracking-wider text-[#F1F0E8] flex items-center gap-1.5">
                         <Sparkles className="w-3.5 h-3.5 text-[#86BF78]" />
-                        <span>Retrieved Evidence Sources ({claim.evidence?.length || 0})</span>
+                        <span>Evidence-Backed Findings ({claim.evidence?.length || 0})</span>
                       </span>
                       <span className="text-[11px] text-[#B9BBAF]">
                         Citations cross-checked against official gazettes, ECI notifications, and press archives
                       </span>
                     </div>
+                    {claim.evidence && claim.evidence.length > 0 && (
+                      <div className="flex items-center gap-1.5 text-[10px] font-mono">
+                        <span className="px-2 py-0.5 rounded bg-[#1E2E1C] text-[#86BF78] border border-[#384E34]">
+                          Supporting: {claim.evidence.filter((e) => (e.v2Assessment?.stance || e.stance) === "SUPPORTS").length}
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-[#331C1C] text-[#E57878] border border-[#573333]">
+                          Contradicting: {claim.evidence.filter((e) => (e.v2Assessment?.stance || e.stance) === "CONTRADICTS").length}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {!claim.evidence || claim.evidence.length === 0 ? (
@@ -1044,16 +1088,20 @@ export default function SubmissionResultPage({ params }) {
                                 {ev.sourceName}
                               </span>
                               <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1C211C] text-[#B9BBAF] border border-[#454D3E] font-medium uppercase">
-                                {ev.kind}
+                                {ev.kind}{ev.sourceAuthority ? ` • ${ev.sourceAuthority}` : ""}
                               </span>
                               {ev.v2Assessment?.relevanceStatus && (
                                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1C211C] text-[#B9BBAF] border border-[#454D3E]">
                                   {ev.v2Assessment.relevanceStatus} ({Math.round((ev.v2Assessment.relevanceScore || 0) * 100)}%)
                                 </span>
                               )}
-                              {ev.isIndependent === false && (
+                              {ev.isIndependent === false ? (
                                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#332515] text-[#E5A963] border border-[#57432B]">
                                   SYNDICATED
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1E2E1C] text-[#86BF78] border border-[#384E34]">
+                                  INDEPENDENT
                                 </span>
                               )}
                             </div>
@@ -1107,6 +1155,27 @@ export default function SubmissionResultPage({ params }) {
                               "{ev.snippet}"
                             </p>
                           )}
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#B9BBAF]">
+                            {ev.v2Assessment?.assessmentReason && (
+                              <span className="text-[11px] text-[#B9BBAF]">
+                                <strong className="text-[#F1F0E8] font-medium">Assessment:</strong>{" "}
+                                {ev.v2Assessment.assessmentReason}
+                              </span>
+                            )}
+                            <div className="flex items-center gap-3 font-mono text-[10px] text-[#B9BBAF]/80 ml-auto">
+                              {ev.publicationTimestamp && (
+                                <span>
+                                  Published: {new Date(ev.publicationTimestamp).toLocaleDateString()}
+                                </span>
+                              )}
+                              {ev.retrievedAt && (
+                                <span>
+                                  Retrieved: {new Date(ev.retrievedAt).toLocaleDateString()}
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </div>
                       ))}
                     </div>

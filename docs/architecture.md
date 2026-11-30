@@ -27,16 +27,17 @@
 +-----------------------------------------------------------------------+
 |                VERIFICATION PIPELINE V2 (lib/pipeline/orchestrator.js)   |
 |  1. CONTENT_EXTRACTION / IMAGE_ANALYSIS + English-Only Language Gate   |
-|     (Passes English through cleanly; fails closed on non-English input) |
+|     + Strict Election Scope Auto-Rejection (text + OCR/visual forensics;  |
+|       userProvidedHint isolated from scope approval)                    |
 |  2. CLAIM_EXTRACTION (claim-extraction.v2 -> Atomic SPO/Entities;      |
 |     Zero 250-char fallback synthesis -> safe IN_REVIEW on empty/fail)  |
 |  3. EMBEDDING_GENERATION (gemini-embedding-001; disabled on failure)    |
 |  4. KNOWLEDGE_REUSE (Model/dim/jurisdiction/evidence/freshness match)  |
 |  5. EVIDENCE_GATHERING + 8-Concept Assessment (lib/evidence/assess.js) |
-|     Discovery -> SSRF Retrieval -> Extraction -> Semantic Relevance -> |
-|     Entailment -> Cluster/Syndication Independence -> Subject Authority|
+|     Entity/Date/Location Queries -> SSRF Retrieval -> Extraction ->    |
+|     Semantic Relevance -> Entailment -> Cluster Independence -> Auth    |
 |  6. AI_JUDGEMENT -> Authoritative Deterministic Verdict Arbitration    |
-|     (lib/scoring/score.js) -> provisional AI_SUGGESTED + traceId logs  |
+|     (lib/scoring/score.js) -> single-source <= 0.74 cap + confidenceMeta|
 +------------------------------------+----------------------------------+
                                      v
 +-----------------------------------------------------------------------+
@@ -83,7 +84,7 @@ Every sensitive endpoint enforces authorization inside the server handler or its
    - Explicitly evaluates Discovery vs Retrieval vs Extraction (`EXTRACTED` | `PARTIAL` | `EMPTY` | `UNAVAILABLE`) vs Semantic Relevance (`HIGHLY_RELEVANT` | `RELEVANT` | `PARTIALLY_RELEVANT` | `IRRELEVANT`) vs Logical Entailment (`SUPPORTS` | `CONTRADICTS` | `NEUTRAL` | `INSUFFICIENT` | `IRRELEVANT` | `UNAVAILABLE`) vs Syndicated/Wire Cluster Independence (`Jaccard >= 0.72`) vs Subject Authority vs Temporal/Jurisdiction Match (`jurisdictionMatch`, `temporalMatch`).
    - Google Fact Check (`lib/integrations/factcheck.js`) scores `claimReviewed` against the submitted claim (`scoreFactCheckMatch`), downgrading `TOPIC_ONLY` / year / jurisdiction / inverted-negation hits to neutral discovery context.
 7. **Authoritative Deterministic Verdict Arbitration (`lib/scoring/score.js`)**:
-   - Step 5 runs `reconcileJudgementWithDeterministicScoring()`, strips invalid/unretrieved IDs, merges strictly validated passage hints only on retrieved relevant items, enforces conservative guardrails (zero evidence -> `UNVERIFIED`; irrelevant/unretrieved only -> `UNVERIFIED`; single low-authority/partisan source -> `UNVERIFIED`; conflicting fact-checkers/official notices -> `UNVERIFIED`/`NEEDS_CONTEXT`; recycled imagery requires demonstrated caption/date contradiction to trigger `MISLEADING`), and computes deterministic confidence (`0.0–0.96`). LLM never overrides deterministic safety rules.
+   - Step 5 runs `reconcileJudgementWithDeterministicScoring()`, strips invalid/unretrieved IDs, merges strictly validated passage hints only on retrieved relevant items, enforces conservative guardrails (zero evidence -> `UNVERIFIED`; irrelevant/unretrieved only -> `UNVERIFIED`; single low-authority/partisan source -> `UNVERIFIED`; single authoritative source capped `<= 0.74` below `highConfidence = 0.80`; conflicting fact-checkers/official notices -> `UNVERIFIED`/`NEEDS_CONTEXT`; recycled imagery requires demonstrated caption/date contradiction to trigger `MISLEADING`), removes artificial confidence floors, and emits `confidenceMeta` with explicit factor breakdowns. LLM never overrides deterministic safety rules.
 
 ---
 

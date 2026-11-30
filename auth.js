@@ -3,7 +3,7 @@ import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { prisma } from "./lib/db/prisma.js";
 import { authConfig } from "./auth.config";
-import { resolveAuthSecret } from "./lib/security/env.js";
+import { resolveAuthSecret, isProductionRuntime, isNextBuildPhase } from "./lib/security/env.js";
 import { checkRateLimit, getClientIp, RATE_LIMIT_POLICIES } from "./lib/security/rate-limit.js";
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
@@ -17,6 +17,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         password: { label: "Password", type: "password" },
       },
       async authorize(credentials, req) {
+        if (isProductionRuntime() && !isNextBuildPhase()) {
+          resolveAuthSecret();
+        }
         if (!credentials?.email || !credentials?.password) {
           return null;
         }

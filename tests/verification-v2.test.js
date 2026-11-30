@@ -384,8 +384,11 @@ async function runV2VerificationTests() {
     ],
   });
   check(
-    singleOfficial.verdict === "SUPPORTED" && singleOfficial.confidenceMeta?.kind === "INTERNAL_HEURISTIC_ESTIMATE",
-    "Single primary official record directly establishes scoped fact & documents INTERNAL_HEURISTIC_ESTIMATE confidence"
+    singleOfficial.verdict === "SUPPORTED" &&
+      singleOfficial.confidence <= 0.74 &&
+      singleOfficial.needsHumanReview === true &&
+      singleOfficial.confidenceMeta?.kind === "INTERNAL_HEURISTIC_ESTIMATE",
+    "Single primary official record is capped below highConfidence (< 0.80) & documents INTERNAL_HEURISTIC_ESTIMATE confidence"
   );
 
   // --- CATEGORY E: SYNDICATION, LOOKALIKE DOMAINS & STALE KNOWLEDGE REUSE ---
@@ -540,10 +543,12 @@ async function runV2VerificationTests() {
   const offTopicImgPayload =
     "data:image/png;base64," + Buffer.from("Cute golden retriever puppy sleeping on sofa with pizza box").toString("base64");
   const offTopicImgAnalysis = await analyzeImageSubmission(offTopicImgPayload, "Look at my cute puppy photo");
+  const hintedOffTopicImgAnalysis = await analyzeImageSubmission(offTopicImgPayload, "Official ECI election circular about voting");
   check(
     offTopicImgAnalysis.isElectionRelated === false &&
-      offTopicImgAnalysis.flags.some((f) => f.includes("Rejected")),
-    "Non-election pasted/uploaded image is flagged out-of-scope by image analyzer"
+      offTopicImgAnalysis.flags.some((f) => f.includes("Rejected")) &&
+      hintedOffTopicImgAnalysis.isElectionRelated === false,
+    "Non-election pasted/uploaded image is flagged out-of-scope and cannot be rescued by user hint alone"
   );
 
   const offTopicImgSub = await prisma.submission.create({

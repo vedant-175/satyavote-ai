@@ -677,14 +677,16 @@ export default function SubmitPage() {
               </div>
             )}
 
-            {/* Fixed Language Policy Notice */}
+            {/* Fixed Language & Election-Only Scope Policy Notice */}
             <div className="border-t border-[#454D3E] pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <span className="text-xs font-semibold text-[#F1F0E8] block">Verification Language</span>
-                <span className="text-[11px] text-[#B9BBAF]">SatyaVote AI currently verifies claims in English only</span>
+                <span className="text-xs font-semibold text-[#F1F0E8] block">Verification Policy & Language</span>
+                <span className="text-[11px] text-[#B9BBAF]">
+                  Strict election-only verification in English. Off-topic text, links, or images are automatically rejected by the AI engine.
+                </span>
               </div>
-              <span className="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-[#788766] text-[#F1F0E8] border-[#788766] self-start sm:self-auto">
-                English (EN)
+              <span className="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-[#788766] text-[#F1F0E8] border-[#788766] self-start sm:self-auto shrink-0">
+                English • Election-Only
               </span>
             </div>
 

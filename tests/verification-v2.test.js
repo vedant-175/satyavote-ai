@@ -16,7 +16,8 @@ import {
 } from "../lib/evidence/assess";
 import { scoreFactCheckMatch } from "../lib/integrations/factcheck";
 import { verifyPublisherHostname } from "../config/sources";
-import { evaluateImageAttributionContext } from "../lib/integrations/image";
+import { evaluateImageAttributionContext, analyzeImageSubmission } from "../lib/integrations/image";
+import { assessElectionScope } from "../lib/domain/election-scope";
 import {
   computeClaimScoreAndVerdict,
   reconcileJudgementWithDeterministicScoring,
@@ -508,8 +509,76 @@ async function runV2VerificationTests() {
   const emptyRun = await runVerificationPipeline(emptySub.id);
   check(emptyRun.claimsCount === 0 && emptyRun.status === "IN_REVIEW", "Empty/gibberish submission stages IN_REVIEW with 0 fabricated claims");
 
+  // --- CATEGORY H: STRICT ELECTION-DOMAIN FILTERING (TEXT & IMAGE AUTO-REJECTION) ---
+  console.log("\n--- H. Strict Election-Domain Filtering & Auto-Rejection ---");
+  const validScope = await assessElectionScope("ECI confirmed VVPAT paper slips stay visible for 7 seconds.", {
+    sourceType: "TEXT",
+  });
+  const tvPollScope = await assessElectionScope("Vote for your favorite singer in the Indian Idol TV singing fan poll tonight.", {
+    sourceType: "TEXT",
+  });
+  check(validScope.isElectionRelated === true && tvPollScope.isElectionRelated === false, "Genuine election claim passes scope gate while entertainment fan poll is rejected");
+
+  const offTopicTextSub = await prisma.submission.create({
+    data: {
+      type: "TEXT",
+      rawText: "Bitcoin surged past 100000 dollars while the cricket team won the T20 match.",
+      language: "en",
+      status: "RECEIVED",
+    },
+  });
+  const offTopicTextRun = await runVerificationPipeline(offTopicTextSub.id);
+  const offTopicTextDb = await prisma.submission.findUnique({ where: { id: offTopicTextSub.id } });
+  check(
+    offTopicTextRun.rejected === true &&
+      offTopicTextRun.status === "REJECTED" &&
+      offTopicTextRun.claimsCount === 0 &&
+      offTopicTextDb?.status === "REJECTED",
+    "Non-election TEXT submission is automatically rejected (status=REJECTED, claims=0)"
+  );
+
+  const offTopicImgPayload =
+    "data:image/png;base64," + Buffer.from("Cute golden retriever puppy sleeping on sofa with pizza box").toString("base64");
+  const offTopicImgAnalysis = await analyzeImageSubmission(offTopicImgPayload, "Look at my cute puppy photo");
+  check(
+    offTopicImgAnalysis.isElectionRelated === false &&
+      offTopicImgAnalysis.flags.some((f) => f.includes("Rejected")),
+    "Non-election pasted/uploaded image is flagged out-of-scope by image analyzer"
+  );
+
+  const offTopicImgSub = await prisma.submission.create({
+    data: {
+      type: "IMAGE",
+      imageUrl: offTopicImgPayload,
+      rawText: "Cute puppy on sofa",
+      language: "en",
+      status: "RECEIVED",
+    },
+  });
+  const offTopicImgRun = await runVerificationPipeline(offTopicImgSub.id);
+  const offTopicImgDb = await prisma.submission.findUnique({ where: { id: offTopicImgSub.id } });
+  const offTopicImgAudit = await prisma.auditLog.findFirst({
+    where: { entityId: offTopicImgSub.id, event: "SUBMISSION_AUTO_REJECTED" },
+  });
+  check(
+    offTopicImgRun.rejected === true &&
+      offTopicImgRun.status === "REJECTED" &&
+      offTopicImgRun.claimsCount === 0 &&
+      offTopicImgDb?.status === "REJECTED" &&
+      Boolean(offTopicImgAudit),
+    "Non-election IMAGE submission is automatically rejected by AI engine with audit trail"
+  );
+
   // Cleanup DB test fixtures cleanly
-  await prisma.submission.deleteMany({ where: { id: { in: [sub2019.id, raceSub.id, freshSub.id, emptySub.id] } } }).catch(() => {});
+  await prisma.submission
+    .deleteMany({
+      where: {
+        id: {
+          in: [sub2019.id, raceSub.id, freshSub.id, emptySub.id, offTopicTextSub.id, offTopicImgSub.id],
+        },
+      },
+    })
+    .catch(() => {});
   await prisma.user.delete({ where: { id: reuseUser.id } }).catch(() => {});
 
   console.log("\n==================================================");

@@ -40,3 +40,13 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local secrets and database backups
+.env*
+!.env.example
+*.dump
+*.backup
+# Local SQLite databases
+*.db
+*.sqlite
+*.sqlite3

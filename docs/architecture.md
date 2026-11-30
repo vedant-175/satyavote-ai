@@ -1,128 +1,112 @@
-# System Architecture & Specifications
+# System Architecture & Specifications — SatyaVote AI
 
-## 3.1 High-Level Architecture Diagram
-
-```
-                          ┌──────────────────────────────┐
-                          │        Next.js Frontend       │
-                          │ Submit • Result • Reviewer •  │
-                          │ Admin • Public Claims • Stats │
-                          └──────────────┬───────────────┘
-                                         │ HTTPS
-                          ┌──────────────▼───────────────┐
-                          │ Next.js Server Layer          │
-                          │ Route Handlers / Server Actions│
-                          │ Auth • RBAC • Validation •    │
-                          │ Rate limit                    │
-                          └───────┬───────────────┬───────┘
-                                  │               │
-                    enqueue job   │               │ read/write
-                                  ▼               ▼
-                     ┌────────────────┐   ┌──────────────────┐
-                     │ Job Queue       │   │ PostgreSQL       │
-                     │ (Inngest/BullMQ)│   │ + pgvector       │
-                     └───────┬────────┘   └──────────────────┘
-                             │                      ▲
-                             ▼                      │
-        ┌──────────────────────────────────────────┴──────────┐
-        │              VERIFICATION PIPELINE (worker)          │
-        │                                                      │
-        │ 1 Ingest ─► 2 Extract content ─► 3 Claim extraction  │
-        │      │            (URL scrape /      (LLM → atomic   │
-        │      │             OCR / text)        claims)        │
-        │      ▼                                               │
-        │ 4 Dedup check (embeddings) ──► reuse prior verdict?  │
-        │      ▼                                               │
-        │ 5 Evidence gathering (parallel)                      │
-        │    ├─ Fact-check DB (Google Fact Check API)          │
-        │    ├─ Web search (Tavily/Brave/SerpAPI)              │
-        │    ├─ Official sources (ECI/PIB search)              │
-        │    └─ Source credibility (domain, WHOIS, reputation) │
-        │      ▼                                               │
-        │ 6 Image analysis (if image)                          │
-        │    ├─ OCR  ├─ EXIF  ├─ Reverse image search          │
-        │    ├─ AI-generated likelihood  └─ Perceptual hash    │
-        │      ▼                                               │
-        │ 7 Evidence-grounded LLM judgement per claim          │
-        │      ▼                                               │
-        │ 8 Scoring & aggregation ─► status = AI_SUGGESTED     │
-        └──────────────────────────────┬───────────────────────┘
-                                       ▼
-                          ┌────────────────────────┐
-                          │ Human Review Queue      │
-                          │ approve / override /    │
-                          │ add notes / escalate    │
-                          └────────────┬───────────┘
-                                       ▼
-                          ┌────────────────────────┐
-                          │ PUBLISHED verdict       │
-                          │ Public claims page      │
-                          └────────────────────────┘
-```
-
-## 3.2 Submission State Machine
+## 1. High-Level Architecture
 
 ```
-RECEIVED → PROCESSING → AI_SUGGESTED → IN_REVIEW → PUBLISHED
-                │                           │
-                └──► FAILED (retryable)     └──► REJECTED / ESCALATED
++-----------------------------------------------------------------------+
+|                       Next.js 16 Frontend (App Router)                |
+|  /submit • /dashboard • /result/[id] • /reviewer • /claims • /analytics|
++-----------------------------------+-----------------------------------+
+                                    | HTTPS + Auth.js JWT (DB tokenVersion synced)
++-----------------------------------v-----------------------------------+
+|                     Next.js Server & Authorization Layer              |
+|  RBAC Guards (lib/security/rbac.js) • Zod Schemas • Pinned SSRF Guard |
+|  Distributed Rate Limiter (Upstash Redis -> Postgres RateLimitBucket) |
+|  Private Image Proxy (/api/submissions/[id]/image)                    |
++--------+--------------------------+-------------------------+---------+
+         |                          |                         |
+         | Upload Binary            | Enqueue Durable Job     | Read/Write
+         v                          v                         v
++-------------------+   +-------------------------+   +-----------------+
+| Object Storage    |   | Durable Job Queue       |   | Supabase PG     |
+| Supabase Storage  |   | PipelineJob Table       |   | Prisma ORM      |
+| (Private Bucket)  |   | (+ Optional Inngest)    |   | AuditLog/Claims |
++-------------------+   +------------+------------+   +--------+--------+
+                                     |                         ^
+                                     v                         |
++-----------------------------------------------------------------------+
+|                VERIFICATION PIPELINE V2 (lib/pipeline/orchestrator.js)   |
+|  1. CONTENT_EXTRACTION / IMAGE_ANALYSIS + Language & Safe Translation  |
+|     (Zero live mock translation; fidelity gate; original-language trace)|
+|  2. CLAIM_EXTRACTION (claim-extraction.v2 -> Atomic SPO/Entities;      |
+|     Zero 250-char fallback synthesis -> safe IN_REVIEW on empty/fail)  |
+|  3. EMBEDDING_GENERATION (gemini-embedding-001; disabled on failure)    |
+|  4. KNOWLEDGE_REUSE (Model/dim/jurisdiction/evidence/freshness match)  |
+|  5. EVIDENCE_GATHERING + 8-Concept Assessment (lib/evidence/assess.js) |
+|     Discovery -> SSRF Retrieval -> Extraction -> Semantic Relevance -> |
+|     Entailment -> Cluster/Syndication Independence -> Subject Authority|
+|  6. AI_JUDGEMENT -> Authoritative Deterministic Verdict Arbitration    |
+|     (lib/scoring/score.js) -> provisional AI_SUGGESTED + traceId logs  |
++------------------------------------+----------------------------------+
+                                     v
++-----------------------------------------------------------------------+
+|               Accredited Human Reviewer Desk (/reviewer)              |
+|  DB Pagination • Evidence Gate • Optimistic Version Lock • AuditLog  |
++------------------------------------+----------------------------------+
+                                     v
+                        PUBLISHED Public Claims Ledger
 ```
 
-## 3.3 Roles & Permissions
+---
 
-| Role | Permissions |
-|---|---|
-| **Submitter** (or anonymous) | Submit election content (link/text/image), view own submission results (status: "pending review" until published) |
-| **Reviewer** | View review queue, inspect evidence & confidence metrics, approve/override verdicts, add notes, escalate claims |
-| **Admin** | Full system access, manage users & roles, manage source allowlists, inspect audit logs, analytics |
+## 2. API Authorization Matrix
 
-## 3.4 Evidence Scoring Model (Explainable)
+Every sensitive endpoint enforces authorization inside the server handler or its backing service layer (middleware is defense-in-depth only).
 
-Per claim, compute an explainable score from weighted signals:
+| Endpoint | Anonymous | SUBMITTER | REVIEWER | ADMIN | Rate Limit Policy |
+|---|---|---|---|---|---|
+| `POST /api/auth/register` | Allowed (creates `SUBMITTER` only) | Allowed | Allowed | Allowed | `REGISTER` (5 / 15m per IP) |
+| `POST /api/submissions` | `401 Unauthorized` | Allowed (`submitterId = user.id`) | `403 Forbidden` | Allowed | `UPLOAD` (10 / 60s) or `SUBMISSION` (15 / 60s) |
+| `GET /api/submissions` | `401 Unauthorized` | Own submissions only (`page <= 50`) | Workflow statuses only | All (paginated) | `SUBMISSION` (15 / 60s) |
+| `GET /api/submissions/[id]` | `PUBLISHED` sanitized view only (`401` otherwise) | Own submission (`404` for other/missing IDs) | Workflow-eligible only (`403` on raw drafts) | Full access | Authenticated session |
+| `GET /api/submissions/[id]/image` | `401 Unauthorized` | Owner only (`404` otherwise) | Workflow-eligible only | Allowed | Authenticated session |
+| `GET /api/submitter/submissions` | `401 Unauthorized` | Own paginated submissions | `403 Forbidden` | Own submissions | `SUBMISSION` (15 / 60s) |
+| `POST /api/pipeline/run` | `401 Unauthorized` | Own `RECEIVED`/`FAILED` retry only (`force` blocked `403`) | Stalled/failed only (blocked on `PUBLISHED`/`REJECTED`) | Unfinalized recovery only | `PIPELINE` (6 / 60s per user & IP) |
+| `POST /api/pipeline/worker` | `401` unless valid `CRON_SECRET` Bearer | `403 Forbidden` | `403 Forbidden` | Allowed | `CRON_SECRET` / `ADMIN` |
+| `GET /api/reviewer/queue` | `401 Unauthorized` | `403 Forbidden` | Allowed (DB paginated) | Allowed | `REVIEWER` (60 / 60s) |
+| `GET /api/reviewer/claims/[id]` | `401 Unauthorized` | `403 Forbidden` | Allowed | Allowed | `REVIEWER` (60 / 60s) |
+| `POST /api/reviewer/claims/[id]/adjudicate` | `401 Unauthorized` | `403 Forbidden` | Allowed (version lock + evidence gate) | Allowed | `REVIEWER` (60 / 60s) |
+| `GET /api/admin/*`, `PATCH /api/admin/*` | `401 Unauthorized` | `403 Forbidden` | `403 Forbidden` | Allowed | `ADMIN` (60 / 60s) |
+| `GET /api/claims` | Public (`finalVerdict & publishedAt != null`) | Public | Public | Public | `PUBLIC_CLAIMS` (60 / 60s) |
+| `GET /api/analytics` | Public (non-demo observations only) | Public | Public | Public | `PUBLIC_ANALYTICS` (60 / 60s) |
 
-| Signal | Weight | Description |
-|---|---|---|
-| Matching published fact-check | High | Direct match with recognized fact-checking organizations |
-| Official source corroboration/contradiction | High | Direct corroboration or contradiction from ECI, PIB, or State CEOs |
-| Multiple independent credible sources agree | Medium | Cross-verified news reports from established organizations |
-| Source credibility of the submitted link | Medium | Domain age, reputation tier, historical accuracy |
-| Image forensic flags | Medium | Detection of image reuse, tampering, or AI-generation |
-| LLM entailment on retrieved evidence | Medium | Evidence-grounded entailment (SUPPORTS / CONTRADICTS / NEUTRAL) |
+---
 
-**Output Schema**: `{ verdict, confidence (0–1), reasons[], evidenceIds[] }`.  
-**Hard Rule**: If `confidence < threshold` OR `evidence count == 0` → status becomes `UNVERIFIED`.
+## 3. Evidence Provenance Flow (`lib/integrations/provenance.js`)
 
-## 3.5 Database Schema Entities
+1. **Discovery Lead Acquisition**: Search providers (Tavily/Brave/Google Fact Check) return candidate URLs and metadata.
+2. **Hostname & Lookalike Verification (`config/sources.js`)**: For ECI/PIB searches, resolved hostnames are checked strictly against official domains (`eci.gov.in`, `pib.gov.in`, state CEO portals). Impersonation/lookalike domains (`eci-gov-in.example.com`, `eci.gov.in.attacker.example`, `fakepib.in`) are rejected.
+3. **SSRF-Safe Retrieval (`lib/security/ssrf.js`)**: `safeFetch` validates scheme, port, credentials, and DNS with a 3s timeout, then pins the TCP/TLS socket `lookup` callback to the validated IP while validating redirects hop-by-hop and enforcing streamed byte ceilings.
+4. **Content Extraction & Hashing**: Cheerio extracts the article body and relevant passage (`exactPassage`), reads publication dates ONLY when present in metadata tags, and computes `contentHash = SHA-256(canonicalUrl | actualHostname | retrievedText)`.
+5. **Failure Honesty**: If retrieval fails (`404`, network error, timeout, unsupported MIME, empty text), `retrievalStatus` is stored as `DISCOVERED_UNRETRIEVED` or `FETCH_FAILED`, `contentHash` remains `null`, and `assessedStance` is forced to `UNAVAILABLE` so unretrieved leads never influence scoring.
+6. **8-Concept Evidence Separation (`lib/evidence/assess.js`)**:
+   - Explicitly evaluates Discovery vs Retrieval vs Extraction (`EXTRACTED` | `PARTIAL` | `EMPTY` | `UNAVAILABLE`) vs Semantic Relevance (`HIGHLY_RELEVANT` | `RELEVANT` | `PARTIALLY_RELEVANT` | `IRRELEVANT`) vs Logical Entailment (`SUPPORTS` | `CONTRADICTS` | `NEUTRAL` | `INSUFFICIENT` | `IRRELEVANT` | `UNAVAILABLE`) vs Syndicated/Wire Cluster Independence (`Jaccard >= 0.72`) vs Subject Authority vs Temporal/Jurisdiction Match (`jurisdictionMatch`, `temporalMatch`).
+   - Google Fact Check (`lib/integrations/factcheck.js`) scores `claimReviewed` against the submitted claim (`scoreFactCheckMatch`), downgrading `TOPIC_ONLY` / year / jurisdiction / inverted-negation hits to neutral discovery context.
+7. **Authoritative Deterministic Verdict Arbitration (`lib/scoring/score.js`)**:
+   - Step 5 runs `reconcileJudgementWithDeterministicScoring()`, strips invalid/unretrieved IDs, merges strictly validated passage hints only on retrieved relevant items, enforces conservative guardrails (zero evidence -> `UNVERIFIED`; irrelevant/unretrieved only -> `UNVERIFIED`; single low-authority/partisan source -> `UNVERIFIED`; conflicting fact-checkers/official notices -> `UNVERIFIED`/`NEEDS_CONTEXT`; recycled imagery requires demonstrated caption/date contradiction to trigger `MISLEADING`), and computes deterministic confidence (`0.0–0.96`). LLM never overrides deterministic safety rules.
 
-- **User**: Authentication, role assignments (`SUBMITTER`, `REVIEWER`, `ADMIN`), creation timestamps.
-- **Submission**: Ingested item (`LINK`, `TEXT`, `IMAGE`), payload, status lifecycle, submitter relation.
-- **Claim**: Decomposed atomic claims, embeddings for deduplication, AI verdict & confidence, reviewer resolution.
-- **Evidence**: Extracted items (`FACT_CHECK`, `WEB`, `OFFICIAL`, `SOURCE_CREDIBILITY`, `IMAGE`), stance, URL, raw JSON.
-- **ImageAnalysis**: OCR text, EXIF metadata, reverse image search results, AI likelihood score, perceptual hash.
-- **SourceProfile**: Domain authority, registration age, reputation tier, credibility notes.
-- **ReviewAction**: Audit trail of human reviewer actions (`APPROVE`, `OVERRIDE`, `ESCALATE`, `NOTE`).
-- **AuditLog**: Complete system & user event log with before/after state diffs.
-- **PipelineRun**: Step-by-step pipeline execution logs, status, error trace, prompt version.
+---
 
-## 3.6 Directory Structure
+## 4. Pipeline Job Lifecycle & Idempotency (`lib/pipeline/queue.js`)
 
-```
-/app
-  /(public)        home, submit, result/[id], claims (public), methodology
-  /(auth)          login, register
-  /(reviewer)      queue, review/[claimId]
-  /(admin)         users, sources, audit, analytics
-  /api             submissions, claims, review, webhooks/jobs, health
-/components        ui (shadcn), evidence-card, verdict-badge, claim-list, image-panel
-/lib
-  /ai              provider.ts, prompts/, schemas.ts
-  /integrations    factcheck.ts, search.ts, eci.ts, pib.ts, reverse-image.ts, whois.ts, ocr.ts
-  /pipeline        steps/*.ts, orchestrator.ts
-  /scoring         score.ts, config
-  /security        ssrf.ts, rate-limit.ts, rbac.ts
-  /db              prisma client, queries
-/config            scoring.ts, sources.ts
-/jobs              inngest functions
-/tests
-/docs              architecture.md, methodology.md, limitations.md
-```
+- **Job States (`PipelineJobStatus`)**: `PENDING` -> `RUNNING` -> `COMPLETED` | `FAILED` (exponential backoff `2^attempt * 15s`) -> `DEAD_LETTER` (after `maxAttempts = 3`).
+- **Step States (`PipelineRunStatus`)**: `PENDING` -> `RUNNING` -> `COMPLETED` | `FAILED` tracked per `(submissionId, step, attempt)` unique key.
+- **Recovery**: Stale `RUNNING` leases (> 3 minutes) and due `FAILED` retries can be reclaimed atomically via `recoverPendingPipelineJobs()` (`/api/pipeline/worker` or authorized detail recovery).
+- **Providers**: Uses Inngest Cloud when `INNGEST_EVENT_KEY` is configured; otherwise persists and executes via the Supabase PostgreSQL `PipelineJob` queue (`provider: "POSTGRES_QUEUE"`).
+
+---
+
+## 5. Database Migration & Rollback Guide
+
+- Migration file: `prisma/migrations/202611300001_production_integrity_hardening/migration.sql` (additive `ADD COLUMN IF NOT EXISTS` and `CREATE TABLE IF NOT EXISTS` only — preserves all existing data).
+- Rollback file: `prisma/migrations/202611300001_production_integrity_hardening/rollback.sql`.
+- Apply safely to target database:
+  ```bash
+  npx prisma validate
+  npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/202611300001_production_integrity_hardening/migration.sql
+  npx prisma generate
+  ```
+- Emergency rollback:
+  ```bash
+  npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/202611300001_production_integrity_hardening/rollback.sql
+  ```

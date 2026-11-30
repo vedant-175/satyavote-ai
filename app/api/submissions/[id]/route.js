@@ -1,0 +1,41 @@
+import { NextResponse, after } from "next/server";
+import { getCurrentUser } from "@/lib/security/rbac";
+import { processPipelineJob } from "@/lib/pipeline/queue";
+import { getAuthorizedSubmissionDetail } from "@/lib/submissions/service";
+
+export const maxDuration = 60;
+
+/**
+ * GET /api/submissions/[id]
+ * Strictly authorized submission detail endpoint delegating to getAuthorizedSubmissionDetail.
+ */
+export async function GET(_req, { params }) {
+  try {
+    const { id } = await params;
+    const user = await getCurrentUser();
+
+    const result = await getAuthorizedSubmissionDetail({
+      id,
+      user,
+      onScheduleRecovery: (jobId) => {
+        try {
+          after(() => processPipelineJob(jobId).catch(() => {}));
+        } catch {
+          // Ignore outside Next request scope
+        }
+      },
+    });
+
+    if (result.error) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+
+    return NextResponse.json({ status: "success", data: result.data }, { status: 200 });
+  } catch (error) {
+    console.error("Error in GET /api/submissions/[id]:", error);
+    return NextResponse.json(
+      { error: { code: "INTERNAL_ERROR", message: "Failed to fetch submission details." } },
+      { status: 500 }
+    );
+  }
+}

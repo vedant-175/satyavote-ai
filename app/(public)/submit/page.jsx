@@ -34,6 +34,82 @@ const PRESET_CLAIMS = [
   },
 ];
 
+// ---------------------------------------------------------------------------
+// Election-relevance validation (frontend phase 1: keyword heuristic only).
+// NOT a security control and NOT AI classification. The backend must
+// re-validate in a later phase.
+// Covers only the languages already supported by this page: English, Hindi, Punjabi.
+// ---------------------------------------------------------------------------
+const ELECTION_MESSAGE =
+  "This content doesn't appear to be related to elections. Please submit election-related information, claims, news, or evidence only.";
+
+// Latin-script terms (regex fragments, matched on word boundaries).
+const ELECTION_TERMS_LATIN = [
+  "elections?", "electoral", "electorate",
+  "vot(?:e|es|ed|er|ers|ing)", "ballots?",
+  "polling", "exit polls?", "opinion polls?",
+  "evms?", "vvpats?", "eci", "election commission",
+  "candidates?", "constituenc(?:y|ies)",
+  "lok sabha", "vidhan sabha", "rajya sabha",
+  "manifestos?", "returning officer", "model code of conduct",
+  "nomination papers?", "epic card", "political parties", "political party",
+];
+
+// Hindi + Punjabi terms (substring match; \b does not work for these scripts).
+const ELECTION_TERMS_NATIVE = [
+  // Hindi
+  "चुनाव", "मतदान", "मतदाता", "वोट", "ईवीएम", "निर्वाचन", "उम्मीदवार",
+  "प्रत्याशी", "मतगणना", "लोकसभा", "विधानसभा", "राज्यसभा", "घोषणापत्र", "नामांकन",
+  // Punjabi
+  "ਚੋਣ", "ਵੋਟ", "ਮਤਦਾਨ", "ਮਤਦਾਤਾ", "ਉਮੀਦਵਾਰ", "ਈਵੀਐਮ", "ਲੋਕ ਸਭਾ", "ਵਿਧਾਨ ਸਭਾ", "ਪੋਲਿੰਗ", "ਹਲਕਾ",
+].map((t) => t.normalize("NFC"));
+
+const ELECTION_LATIN_RE = new RegExp(
+  `(?:^|[^a-z0-9])(?:${ELECTION_TERMS_LATIN.join("|")})(?![a-z0-9])`,
+  "i"
+);
+const ELECTION_NATIVE_RE = new RegExp(ELECTION_TERMS_NATIVE.join("|"));
+
+// Official election sites (verify/extend this list for your project).
+const ELECTION_DOMAIN_RE = /(^|\.)(eci\.gov\.in|ecisveep\.nic\.in)$/i;
+
+const looksElectionRelated = (text) => {
+  if (!text) return false;
+  const normalized = text.normalize("NFC");
+  return ELECTION_LATIN_RE.test(normalized) || ELECTION_NATIVE_RE.test(normalized);
+};
+
+// Returns an error message string, or null if the submission looks election-related.
+const getElectionRelevanceError = ({ type, url, claimText, contextNotes, fileName }) => {
+  if (type === "TEXT") {
+    return looksElectionRelated(claimText) ? null : ELECTION_MESSAGE;
+  }
+
+  if (type === "LINK") {
+    let signal = contextNotes || "";
+    try {
+      const parsed = new URL(url);
+      if (ELECTION_DOMAIN_RE.test(parsed.hostname)) return null;
+      signal += ` ${parsed.hostname} ${decodeURIComponent(parsed.pathname + parsed.search)}`;
+    } catch {
+      // Malformed encoding: fall back to the notes only.
+    }
+    return looksElectionRelated(signal)
+      ? null
+      : `${ELECTION_MESSAGE} If this link is election-related, add a short note below explaining how.`;
+  }
+
+  if (type === "IMAGE") {
+    // The frontend cannot read image content, so we rely on the user's
+    // description (and filename) as a weak signal.
+    return looksElectionRelated(`${contextNotes || ""} ${fileName || ""}`)
+      ? null
+      : `${ELECTION_MESSAGE} For images, please add a short description below of the election-related claim or notice shown.`;
+  }
+
+  return null;
+};
+
 export default function SubmitPage() {
   const router = useRouter();
 
@@ -173,6 +249,21 @@ export default function SubmitPage() {
         setErrorMessage("Please upload or drop an image (JPG, PNG, or WEBP) to verify.");
         return;
       }
+    }
+
+    // Election-relevance check (runs after format/size validations pass).
+    // Returns early without touching any input state, so the user's
+    // URL, text, notes, and uploaded image are preserved.
+    const relevanceError = getElectionRelevanceError({
+      type: activeTab,
+      url: url.trim(),
+      claimText,
+      contextNotes: contextNotes.trim(),
+      fileName: imageFile?.name,
+    });
+    if (relevanceError) {
+      setErrorMessage(relevanceError);
+      return;
     }
 
     setLoading(true);

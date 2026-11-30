@@ -65,8 +65,10 @@ export async function GET(req) {
         displayStatus = "Submitted";
       } else if (["AI_SUGGESTED", "IN_REVIEW", "PROCESSING"].includes(sub.status)) {
         displayStatus = "Under Review";
-      } else if (["PUBLISHED", "REJECTED"].includes(sub.status)) {
+      } else if (sub.status === "PUBLISHED") {
         displayStatus = "Reviewed";
+      } else if (sub.status === "REJECTED") {
+        displayStatus = "Rejected";
       } else if (sub.status === "FAILED") {
         displayStatus = "Failed (Retry Available)";
       }
@@ -78,6 +80,8 @@ export async function GET(req) {
         else if (publishedClaim.finalVerdict === "CONTRADICTED") verdictDisplay = "False";
         else if (publishedClaim.finalVerdict === "MISLEADING") verdictDisplay = "Misleading";
         else verdictDisplay = "Unverified";
+      } else if (sub.status === "REJECTED") {
+        verdictDisplay = "Rejected (Non-Election)";
       }
 
       const title =

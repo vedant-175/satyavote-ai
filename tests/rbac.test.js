@@ -24,9 +24,15 @@ async function runTests() {
     console.log("--- 1. Database & Schema Verification ---");
     const users = await prisma.user.findMany({ orderBy: { role: "asc" } });
     assert(users.length >= 3, `Found ${users.length} seeded users (expected at least 3)`);
-    const submitter = users.find((u) => u.role === Role.SUBMITTER);
-    const reviewer = users.find((u) => u.role === Role.REVIEWER);
-    const admin = users.find((u) => u.role === Role.ADMIN);
+    const submitter =
+        users.find((u) => u.email === "submitter@electionverify.org") ||
+        users.find((u) => u.role === Role.SUBMITTER);
+    const reviewer =
+        users.find((u) => u.email === "reviewer@electionverify.org") ||
+        users.find((u) => u.role === Role.REVIEWER);
+    const admin =
+        users.find((u) => u.email === "admin@electionverify.org") ||
+        users.find((u) => u.role === Role.ADMIN);
     assert(!!submitter, "SUBMITTER user exists in database");
     assert(!!reviewer, "REVIEWER user exists in database");
     assert(!!admin, "ADMIN user exists in database");

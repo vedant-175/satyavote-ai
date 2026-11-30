@@ -201,6 +201,10 @@ export default function SubmissionResultPage({ params }) {
   const currentStep = getStepIndex(data.status);
   const isEscalated = data.status === "ESCALATED";
   const isRejected = data.status === "REJECTED";
+  const rejectionReason =
+    (data.pipelineRuns || []).slice().reverse().find((r) => r.error)?.error ||
+    (data.imageAnalysis?.flags || []).find((f) => f.includes("Rejected")) ||
+    null;
 
   // Helper for status badge presentation
   const renderStatusBadge = (status) => {
@@ -571,7 +575,8 @@ export default function SubmissionResultPage({ params }) {
                 {data.status === "ESCALATED" &&
                   "Claim escalated to senior review for jurisdiction resolution or secondary evidence inspection."}
                 {data.status === "REJECTED" &&
-                  "This submission does not meet verification guidelines or was marked duplicate."}
+                  (rejectionReason ||
+                    "This submission is outside SatyaVote AI's election-verification scope or did not meet verification guidelines.")}
               </span>
             </div>
           </div>
@@ -814,18 +819,35 @@ export default function SubmissionResultPage({ params }) {
           </div>
 
           <span className="text-xs text-[#B9BBAF] font-mono">
-            {data.claims.length === 0 ? "Awaiting Claim Extraction" : `${data.claims.length} Extracted Claim(s)`}
+            {data.claims.length === 0
+              ? isRejected
+                ? "Rejected — Not Election-Related"
+                : "Awaiting Claim Extraction"
+              : `${data.claims.length} Extracted Claim(s)`}
           </span>
         </div>
 
         {data.claims.length === 0 ? (
-          <div className="p-10 text-center bg-[#1C211C] border border-[#454D3E] rounded-xl text-xs text-[#B9BBAF] space-y-2.5">
-            <Clock className="w-8 h-8 text-[#B9BBAF] mx-auto animate-pulse" />
-            <p className="font-semibold text-sm text-[#F1F0E8]">Claim Extraction in Progress</p>
-            <p className="text-xs text-[#B9BBAF] max-w-md mx-auto leading-relaxed">
-              The automated intake pipeline is currently parsing the content, decomposing compound statements into atomic claims, and querying authoritative repositories.
-            </p>
-          </div>
+          isRejected ? (
+            <div className="p-10 text-center bg-[#281515]/60 border border-[#991B1B]/60 rounded-xl text-xs text-[#F0C0C0] space-y-2.5">
+              <AlertCircle className="w-8 h-8 text-[#F87171] mx-auto" />
+              <p className="font-semibold text-sm text-[#F1F0E8]">
+                Submission Automatically Rejected by AI Engine
+              </p>
+              <p className="text-xs text-[#F0C0C0] max-w-lg mx-auto leading-relaxed">
+                {rejectionReason ||
+                  "SatyaVote AI strictly verifies election, voting, candidate, EVM, voter ID, and ECI-related claims. Submitted text, links, or images outside this scope are rejected automatically."}
+              </p>
+            </div>
+          ) : (
+            <div className="p-10 text-center bg-[#1C211C] border border-[#454D3E] rounded-xl text-xs text-[#B9BBAF] space-y-2.5">
+              <Clock className="w-8 h-8 text-[#B9BBAF] mx-auto animate-pulse" />
+              <p className="font-semibold text-sm text-[#F1F0E8]">Claim Extraction in Progress</p>
+              <p className="text-xs text-[#B9BBAF] max-w-md mx-auto leading-relaxed">
+                The automated intake pipeline is currently parsing the content, decomposing compound statements into atomic claims, and querying authoritative repositories.
+              </p>
+            </div>
+          )
         ) : (
           <div className="space-y-6">
             {data.claims.map((claim, claimIdx) => (

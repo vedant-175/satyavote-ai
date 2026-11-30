@@ -196,6 +196,8 @@ export default function SubmitterDashboardPage() {
                             className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium border ${
                               sub.status === "Reviewed"
                                 ? "bg-[#1E2E1C] text-[#A3D995] border-[#375231]"
+                                : sub.status === "Rejected"
+                                ? "bg-[#331C1C] text-[#F08C8C] border-[#5E2B2B]"
                                 : sub.status === "Under Review"
                                 ? "bg-[#332515] text-[#F0B873] border-[#5E4425]"
                                 : "bg-[#1C211C] text-[#B9BBAF] border-[#454D3E]"

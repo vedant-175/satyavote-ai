@@ -23,14 +23,14 @@ const PRESET_CLAIMS = [
     text: "ECI has announced that citizens without physical voter ID cards cannot vote under any circumstances in the upcoming general elections.",
   },
   {
-    label: "ईवीएम बैटरी दावा (Hindi)",
-    lang: "hi",
-    text: "सोशल मीडिया पर दावा किया जा रहा है कि 99% बैटरी वाली ईवीएम में पहले से वोट सेट किए गए हैं और केवल 74% बैटरी वाली निष्पक्ष हैं।",
+    label: "EVM Battery Pre-Set Claim (English)",
+    lang: "en",
+    text: "Viral social media posts claim that EVMs showing 99% battery charge contain pre-loaded votes while only 74% battery EVMs are fair.",
   },
   {
-    label: "ਵੋਟਰ ਸੂਚੀ ਨਿਯਮ (Punjabi)",
-    lang: "pa",
-    text: "ਦਾਅਵਾ ਕੀਤਾ ਜਾ ਰਿਹਾ ਹੈ ਕਿ ਜਿਨ੍ਹਾਂ ਵੋਟਰਾਂ ਕੋਲ ਆਧਾਰ ਕਾਰਡ ਨਹੀਂ ਹੈ, ਉਨ੍ਹਾਂ ਦੇ ਨਾਂ ਵੋਟਰ ਸੂਚੀ ਵਿੱਚੋਂ ਕੱਟ ਦਿੱਤੇ ਗਏ ਹਨ।",
+    label: "Postal Ballot Recount Rule (English)",
+    lang: "en",
+    text: "A viral claim states that all EVMs with VVPAT slips are automatically recounted at 100% of polling booths by default under ECI rules.",
   },
 ];
 
@@ -41,7 +41,7 @@ export default function SubmitPage() {
   const [url, setUrl] = useState("");
   const [claimText, setClaimText] = useState("");
   const [contextNotes, setContextNotes] = useState("");
-  const [language, setLanguage] = useState("en");
+  const language = "en";
 
   // Image Upload State
   const [imageFile, setImageFile] = useState(null);
@@ -255,7 +255,7 @@ export default function SubmitPage() {
       <div className="space-y-2 border-b border-[#454D3E] pb-6 text-center sm:text-left">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#252A24] text-xs font-semibold text-[#A3D995] border border-[#454D3E]">
           <ShieldCheck className="w-3.5 h-3.5" />
-          <span>Multilingual Intake Engine</span>
+          <span>English Verification Intake</span>
         </div>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#F1F0E8]">
           Submit Election Information
@@ -437,7 +437,7 @@ export default function SubmitPage() {
                     value={claimText}
                     onChange={(e) => setClaimText(e.target.value)}
                     required
-                    placeholder="Paste viral claim text or speech quote in English, Hindi, or Punjabi..."
+                    placeholder="Paste viral claim text or speech quote in English..."
                     className="w-full px-3.5 py-2.5 text-sm rounded-lg bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] placeholder:text-[#B9BBAF]/50 focus:outline-none focus:border-[#788766] leading-relaxed"
                   />
                 </div>
@@ -467,7 +467,6 @@ export default function SubmitPage() {
                         type="button"
                         onClick={() => {
                           setClaimText(preset.text);
-                          setLanguage(preset.lang);
                         }}
                         className="text-[11px] px-2.5 py-1 rounded-md bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-[#A3D995] font-medium transition-colors cursor-pointer text-left"
                       >
@@ -587,32 +586,15 @@ export default function SubmitPage() {
               </div>
             )}
 
-            {/* Language Selection */}
+            {/* Fixed Language Policy Notice */}
             <div className="border-t border-[#454D3E] pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <span className="text-xs font-semibold text-[#F1F0E8] block">Primary Language</span>
-                <span className="text-[11px] text-[#B9BBAF]">Language of submitted content</span>
+                <span className="text-xs font-semibold text-[#F1F0E8] block">Verification Language</span>
+                <span className="text-[11px] text-[#B9BBAF]">SatyaVote AI currently verifies claims in English only</span>
               </div>
-              <div className="flex items-center gap-2">
-                {[
-                  { code: "en", label: "English" },
-                  { code: "hi", label: "हिन्दी (Hindi)" },
-                  { code: "pa", label: "ਪੰਜਾਬੀ (Punjabi)" },
-                ].map((lang) => (
-                  <button
-                    key={lang.code}
-                    type="button"
-                    onClick={() => setLanguage(lang.code)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                      language === lang.code
-                        ? "bg-[#788766] text-[#F1F0E8] border-[#788766]"
-                        : "bg-[#1C211C] text-[#B9BBAF] border-[#454D3E] hover:text-[#F1F0E8] hover:bg-[#252A24]"
-                    }`}
-                  >
-                    {lang.label}
-                  </button>
-                ))}
-              </div>
+              <span className="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-[#788766] text-[#F1F0E8] border-[#788766] self-start sm:self-auto">
+                English (EN)
+              </span>
             </div>
 
             {/* Submit Action */}

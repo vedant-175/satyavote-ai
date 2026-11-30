@@ -266,15 +266,8 @@ export default function SubmissionResultPage({ params }) {
   };
 
   const getLanguageLabel = (code) => {
-    switch (code) {
-      case "hi":
-        return "हिन्दी (Hindi)";
-      case "pa":
-        return "ਪੰਜਾਬੀ (Punjabi)";
-      case "en":
-      default:
-        return "English";
-    }
+    if (!code || code === "en") return "English";
+    return `Legacy (${String(code).toUpperCase()})`;
   };
 
   // Content parsing: check if rawText contains separated context notes
@@ -894,12 +887,15 @@ export default function SubmissionResultPage({ params }) {
                           AI SUGGESTED: {claim.aiVerdict}
                         </span>
                         {claim.aiConfidence > 0 && (
-                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#252A24] border border-[#454D3E] text-[#86BF78]">
-                            Confidence: {Math.round(claim.aiConfidence * 100)}%
+                          <span
+                            title="Internal heuristic score reflecting source reliability, entailment, and independence (not a statistically calibrated probability)"
+                            className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#252A24] border border-[#454D3E] text-[#86BF78]"
+                          >
+                            Heuristic Score: {Math.round(claim.aiConfidence * 100)}%
                           </span>
                         )}
                         <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#332515] text-[#E5A963] border border-[#57432B]">
-                          Pending Review
+                          Preliminary — Pending Human Review
                         </span>
                       </div>
                     )}

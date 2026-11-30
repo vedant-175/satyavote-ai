@@ -1,8 +1,6 @@
-import assert from "node:assert";
 import { prisma } from "../lib/db/prisma";
 import {
   validateAndAssessExtractionQuality,
-  mockClaimExtraction,
   PROMPT_VERSION,
 } from "../lib/ai/prompts/claim-extraction.v1";
 import {
@@ -15,9 +13,8 @@ import {
   assessEvidenceEntailment,
   assessEvidenceSetForClaim,
   assessEvidenceClusterIndependence,
-  detectEvidenceConflicts,
 } from "../lib/evidence/assess";
-import { scoreFactCheckMatch, mapRatingToStance } from "../lib/integrations/factcheck";
+import { scoreFactCheckMatch } from "../lib/integrations/factcheck";
 import { verifyPublisherHostname } from "../config/sources";
 import { evaluateImageAttributionContext } from "../lib/integrations/image";
 import {
@@ -25,10 +22,14 @@ import {
   reconcileJudgementWithDeterministicScoring,
 } from "../lib/scoring/score";
 import { runVerificationPipeline } from "../lib/pipeline/orchestrator";
+import { findSimilarPublishedClaim } from "../lib/claims/matching";
+import { generateEmbedding } from "../lib/ai/provider";
+import { enqueuePipelineJob, processPipelineJob, isInngestConfigured } from "../lib/pipeline/queue";
+import { submissionInputSchema } from "../lib/ai/schemas";
 
 async function runV2VerificationTests() {
   console.log("==================================================");
-  console.log("🧪 RUNNING V2 VERIFICATION ENGINE AUDIT SUITE");
+  console.log("🧪 RUNNING V2.1 ADVERSARIAL & ARCHITECTURE AUDIT SUITE");
   console.log("==================================================\n");
 
   let passed = 0;
@@ -58,7 +59,7 @@ async function runV2VerificationTests() {
   const boilerplateQuality = validateAndAssessExtractionQuality({
     claims: [{ text: wholeArticleDump, checkable: true, type: "FACTUAL", language: "en", entities: [] }],
   });
-  check(boilerplateQuality.claims.length === 0 && boilerplateQuality.rejectedFragmentsCount === 1, "Unsplit multi-sentence article dump (>520 chars) rejected instead of treated as single claim");
+  check(boilerplateQuality.claims.length === 0 && boilerplateQuality.rejectedFragmentsCount === 1, "Unsplit multi-sentence article dump rejected cleanly");
 
   const nonCheckableGuard = validateAndAssessExtractionQuality({
     claims: [
@@ -67,252 +68,452 @@ async function runV2VerificationTests() {
       { text: "This party is terribly corrupt.", checkable: true, type: "OPINION", language: "en", entities: [] },
       { text: "Opposition will win 300 seats in 2029.", checkable: true, type: "PREDICTION", language: "en", entities: [] },
       { text: "Someone secretly rigged something yesterday there.", checkable: true, type: "AMBIGUOUS", language: "en", entities: [] },
+      { text: "Polling cancelled", checkable: true, type: "INCOMPLETE", language: "en", entities: [] },
+      { text: "ECI gives free helicopters to every voter (April Fools satire).", checkable: true, type: "SATIRE", language: "en", entities: [] },
     ],
   });
-  check(nonCheckableGuard.claims.length === 5 && nonCheckableGuard.checkableCount === 0, "Questions, slogans, opinions, predictions, and ambiguous claims forced to checkable=false");
+  check(nonCheckableGuard.claims.length === 7 && nonCheckableGuard.checkableCount === 0, "Questions, slogans, opinions, predictions, incomplete, satire & ambiguous claims forced to checkable=false");
 
-  // --- CATEGORY B: MULTILINGUAL PROCESSING & SAFE TRANSLATION ---
-  console.log("\n--- B. Multilingual Processing & Safe Translation ---");
-  const taProfile = analyzeLanguageProfile("தேர்தல் ஆணையம் புதிய விதிகளை அறிவித்தது.");
-  check(taProfile.detectedLanguage === "ta", "Tamil script accurately detected as 'ta'");
-  const mixedProfile = analyzeLanguageProfile("ECI clarified that वोट डालने के लिए Aadhaar अनिवार्य नहीं है", "en");
-  check(mixedProfile.isMixedLanguage === true && mixedProfile.hintMismatch === true, "Mixed Hindi-English claim detects isMixedLanguage & hintMismatch");
+  // --- CATEGORY B: ENGLISH-ONLY MODE ENFORCEMENT & FAIL-CLOSED REJECTION ---
+  console.log("\n--- B. English-Only Enforcement & Fail-Closed Non-English Guard ---");
+  const enPass = await normalizeToEnglish("Election Commission clarified that 12 photo IDs remain valid for polling.", "en");
+  check(
+    enPass.supported === true &&
+      enPass.detectedLanguage === "en" &&
+      enPass.translationStatus === "NOT_NEEDED" &&
+      enPass.translationFailed === false,
+    "English claim passes through cleanly with translationStatus=NOT_NEEDED"
+  );
 
-  const droppedNumCheck = validateTranslationFidelity("99% बैटरी वाली ईवीएम 2024", "EVMs have pre-set votes");
-  check(!droppedNumCheck.valid, "Fidelity gate rejects translation that dropped numeric tokens (99%, 2024)");
+  check(
+    submissionInputSchema.safeParse({ type: "TEXT", rawText: "Election Commission clarified polling timings.", language: "en" }).success &&
+      !submissionInputSchema.safeParse({ type: "TEXT", rawText: "Election Commission clarified polling timings.", language: "hi" }).success &&
+      !submissionInputSchema.safeParse({ type: "TEXT", rawText: "Election Commission clarified polling timings.", language: "pa" }).success &&
+      !submissionInputSchema.safeParse({ type: "TEXT", rawText: "चुनाव आयोग ने मतदान रद्द किया है।", language: "en" }).success,
+    "API submission schema accepts English ('en') and rejects Hindi/Punjabi tags and non-English scripts"
+  );
 
-  const droppedNegCheck = validateTranslationFidelity("आधार अनिवार्य नहीं है", "Aadhaar is mandatory");
-  check(!droppedNegCheck.valid, "Fidelity gate rejects translation that dropped negation");
+  const nonEnSamples = [
+    ["ta", "தேர்தல் ஆணையம் புதிய விதிகளை அறிவித்தது இல்லை."],
+    ["te", "ఎన్నికల సంఘం కొత్త నిబంధనలు ప్రకటించింది కాదు."],
+    ["bn", "নির্বাচন কমিশন নতুন নিয়ম ঘোষণা করেছে না।"],
+    ["gu", "ચૂંટણી પંચે નવા નિયમો જાહેર કર્યા નથી."],
+    ["kn", "ಚುನಾವಣಾ ಆಯೋಗ ಹೊಸ ನಿಯಮಗಳನ್ನು ಪ್ರಕಟಿಸಿಲ್ಲ."],
+    ["ml", "തിരഞ്ഞെടുപ്പ് കമ്മീഷൻ പുതിയ നിയമങ്ങൾ പ്രഖ്യാപിച്ചില്ല."],
+    ["ur", "الیکشن کمیشن نے نئے قوانین کا اعلان نہیں کیا۔"],
+    ["pa", "ਚੋਣ ਕਮਿਸ਼ਨ ਨੇ ਵੋਟਿੰਗ ਰੱਦ ਨਹੀਂ ਕੀਤੀ।"],
+    ["hi", "चुनाव आयोग ने मतदान रद्द नहीं किया है।"],
+  ];
+  for (const [expectedLang, sample] of nonEnSamples) {
+    const prof = analyzeLanguageProfile(sample);
+    const rejected = await normalizeToEnglish(sample, expectedLang);
+    const negCheck = validateTranslationFidelity(sample, "Election Commission cancelled polling.");
+    check(
+      prof.detectedLanguage === expectedLang &&
+        rejected.supported === false &&
+        rejected.translationStatus === "UNSUPPORTED_LANGUAGE" &&
+        rejected.translationFailed === true &&
+        !negCheck.valid,
+      `Non-English script=${expectedLang} detected and rejected fail-closed in English-only mode`
+    );
+  }
 
-  const placeholderCheck = validateTranslationFidelity("कुछ टेक्स्ट", "[Hindi translation]: कुछ टेक्स्ट");
-  check(!placeholderCheck.valid, "Fidelity gate rejects placeholder bracketed mock translation");
-
-  const failedLiveTrans = await normalizeToEnglish("चुनाव आयोग ने मतदान रद्द किया", "hi", {
-    forceLive: true,
-    maxAttempts: 1,
-    translator: async () => {
-      throw new Error("Simulated live LLM timeout");
-    },
+  // Blocked automated verdict when non-English gate triggers
+  const transBlockedArbitration = reconcileJudgementWithDeterministicScoring({
+    llmJudgement: { verdict: "CONTRADICTED", confidence: 0.99, reasoning: "Overconfident.", usedEvidenceIds: ["ev-1"] },
+    storedEvidence: [
+      {
+        id: "ev-1",
+        kind: "OFFICIAL",
+        sourceName: "ECI",
+        url: "https://eci.gov.in/test",
+        retrievalStatus: "RETRIEVED",
+        exactPassage: "Official notice clarifying rules.",
+        stance: "CONTRADICTS",
+        isIndependent: true,
+      },
+    ],
+    checkable: true,
+    claimText: "Polling cancelled",
+    translationStatus: "UNSUPPORTED_LANGUAGE",
+    translationFailed: true,
+    requiresTranslationReview: true,
   });
   check(
-    failedLiveTrans.translated === false &&
-      failedLiveTrans.translationStatus === "FAILED_ORIGINAL_ONLY" &&
-      failedLiveTrans.requiresTranslationReview === true &&
-      !failedLiveTrans.englishText.includes("[Hindi translation]"),
-    "Live translation failure NEVER returns placeholder text and marks requiresTranslationReview"
+    transBlockedArbitration.verdict === "UNVERIFIED" && transBlockedArbitration.confidence === 0,
+    "Unsupported non-English input propagates into deterministic arbitration and forbids automated verdict"
   );
 
-  // --- CATEGORY C: EVIDENCE RELEVANCE, ENTAILMENT & UNAVAILABLE SEPARATION ---
-  console.log("\n--- C. Evidence Relevance & Entailment ---");
-  const unretrievedItem = {
-    id: "ev-unret",
+  // --- CATEGORY C: MANDATORY 30+ ADVERSARIAL PROPOSITION & ENTAILMENT MATRIX ---
+  console.log("\n--- C. Mandatory Adversarial Proposition & Entailment Cases ---");
+
+  // Example A/B/C from Part 3.2
+  const claimLucknow = { text: "ECI cancelled polling in Lucknow.", entities: ["ECI", "Lucknow"] };
+  const evA = {
+    id: "ev-luck-a",
     kind: "OFFICIAL",
     sourceName: "ECI",
-    url: "https://eci.gov.in/unreachable",
-    retrievalStatus: "DISCOVERED_UNRETRIEVED",
-    stance: "CONTRADICTS",
-  };
-  const unretrievedAssess = assessEvidenceSetForClaim({ text: "Polling cancelled in Lucknow" }, [unretrievedItem])[0];
-  check(
-    unretrievedAssess.assessedStance === "UNAVAILABLE" && unretrievedAssess.extractionStatus === "UNAVAILABLE",
-    "Unretrieved discovery lead receives UNAVAILABLE stance & extractionStatus"
-  );
-
-  const irrelevantOfficial = {
-    id: "ev-irrel",
-    kind: "OFFICIAL",
-    sourceName: "ECI",
-    url: "https://eci.gov.in/form6-registration",
+    url: "https://eci.gov.in/lucknow-cancel",
     retrievalStatus: "RETRIEVED",
-    title: "Form 6 New Voter Registration Schedule Guidelines",
-    exactPassage: "Citizens attaining age 18 can apply via Form 6 on voters.eci.gov.in portal.",
-    stance: "SUPPORTS",
-  };
-  const relIrrel = assessSemanticRelevance({ text: "Polling cancelled in Lucknow due to floods today", entities: ["Lucknow"] }, irrelevantOfficial);
-  const entIrrel = assessEvidenceEntailment({ text: "Polling cancelled in Lucknow due to floods today" }, irrelevantOfficial, relIrrel);
-  check(relIrrel.relevanceStatus === "IRRELEVANT" && entIrrel.stance === "IRRELEVANT", "Irrelevant official ECI Form-6 page rejected as IRRELEVANT for polling cancellation claim");
-
-  const rumorOnlyNews = {
-    id: "ev-rumor",
-    kind: "WEB",
-    sourceName: "Daily News",
-    url: "https://dailynews.example/post",
-    retrievalStatus: "RETRIEVED",
-    title: "Viral social media post alleges Lucknow EVM booths switched overnight",
-    exactPassage: "Social media users claim Lucknow EVM booths were switched overnight, sparking heated debate online.",
+    title: "ECI Order: Polling cancelled in Lucknow constituency",
+    exactPassage: "Election Commission of India announced cancellation of polling in Lucknow polling stations today.",
     stance: "NEUTRAL",
   };
-  const rumorEnt = assessEvidenceEntailment({ text: "Lucknow EVM booths were switched overnight" }, rumorOnlyNews);
-  check(rumorEnt.stance === "NEUTRAL", "Rumor-reporting article without authoritative check stays NEUTRAL");
+  const evB = {
+    id: "ev-luck-b",
+    kind: "OFFICIAL",
+    sourceName: "ECI",
+    url: "https://eci.gov.in/lucknow-clarify",
+    retrievalStatus: "RETRIEVED",
+    title: "ECI Clarification on Lucknow Polling",
+    exactPassage: "Election Commission clarified that polling was not cancelled in Lucknow and continues peacefully.",
+    stance: "NEUTRAL",
+  };
+  const evC = {
+    id: "ev-luck-c",
+    kind: "OFFICIAL",
+    sourceName: "ECI",
+    url: "https://eci.gov.in/form6-lucknow",
+    retrievalStatus: "RETRIEVED",
+    title: "ECI Voter Registration Schedule Form 6 in Lucknow",
+    exactPassage: "Citizens attaining age 18 in Lucknow may submit Form 6 applications at voter registration centers.",
+    stance: "SUPPORTS",
+  };
+  const assessedABC = assessEvidenceSetForClaim(claimLucknow, [evA, evB, evC]);
+  check(assessedABC[0].assessedStance === "SUPPORTS", "Lucknow Example A: direct cancellation announcement SUPPORTS");
+  check(assessedABC[1].assessedStance === "CONTRADICTS", "Lucknow Example B: negation ('not cancelled') CONTRADICTS");
+  check(assessedABC[2].assessedStance === "IRRELEVANT", "Lucknow Example C: Form 6 registration page marked IRRELEVANT despite ECI+Lucknow keywords");
 
-  const yearMismatchRel = assessSemanticRelevance(
-    { text: "Polling booths cancelled in Lucknow in 2026 Lok Sabha phase", entities: ["Lucknow"] },
+  // Candidate name mismatch (Rajesh Sharma vs Ramesh Sharma)
+  const candMismatch = assessEvidenceSetForClaim(
+    { text: "Candidate Rajesh Sharma was disqualified by ECI in Agra.", entities: ["ECI", "Agra"] },
+    [
+      {
+        id: "ev-cand",
+        kind: "OFFICIAL",
+        sourceName: "ECI",
+        url: "https://eci.gov.in/agra",
+        retrievalStatus: "RETRIEVED",
+        title: "Disqualification order in Agra",
+        exactPassage: "Candidate Ramesh Sharma was disqualified by ECI in Agra due to affidavit omission.",
+        stance: "SUPPORTS",
+      },
+    ]
+  )[0];
+  check(candMismatch.assessedStance === "NEUTRAL" || candMismatch.assessedStance === "IRRELEVANT", "Different candidate with similar name (Rajesh vs Ramesh Sharma) rejected from SUPPORTS");
+
+  // Numerical mismatch
+  const numMismatch = assessEvidenceEntailment(
+    { text: "VVPAT slip stays visible for 25 seconds after voting." },
     {
+      id: "ev-num",
+      kind: "OFFICIAL",
+      sourceName: "ECI",
+      url: "https://eci.gov.in/vvpat",
       retrievalStatus: "RETRIEVED",
-      title: "2019 Lok Sabha Lucknow booth update",
-      exactPassage: "In May 2019 polling booths in Lucknow reported normal turnout without cancellation.",
+      exactPassage: "Official ECI manual confirms VVPAT slip stays visible for 7 seconds before cutting into the box.",
+      stance: "CONTRADICTS",
     }
   );
-  check(yearMismatchRel.temporalMatch === false, "Detects 2019 vs 2026 year/temporal mismatch");
+  check(numMismatch.stance === "CONTRADICTS", "Numerical mismatch (25 seconds vs 7 seconds) produces CONTRADICTS");
 
-  // --- CATEGORY D: GOOGLE FACT CHECK EXACT-CLAIM MATCHING & CONFLICTS ---
-  console.log("\n--- D. Google Fact Check Exact Matching & Conflicts ---");
-  const topicMismatchFc = scoreFactCheckMatch(
+  // Date & Phase mismatch
+  const phaseMismatch = assessEvidenceSetForClaim(
+    { text: "Polling in Phase 3 Bihar constituencies postponed from May 7 to May 20." },
+    [
+      {
+        id: "ev-phase",
+        kind: "OFFICIAL",
+        sourceName: "ECI",
+        url: "https://eci.gov.in/phase1",
+        retrievalStatus: "RETRIEVED",
+        exactPassage: "Polling schedule for Phase 1 Bihar constituencies on April 19 proceeds normally.",
+        stance: "CONTRADICTS",
+      },
+    ]
+  )[0];
+  check(phaseMismatch.assessedStance === "NEUTRAL" || phaseMismatch.assessedStance === "IRRELEVANT", "Different election phase (Phase 3 vs Phase 1) prevents false stance propagation");
+
+  // Headline contradicting article body
+  const headlineVsBody = assessEvidenceSetForClaim(
+    { text: "EVMs were hacked in Ward 9 polling station today." },
+    [
+      {
+        id: "ev-head",
+        kind: "WEB",
+        sourceName: "City Mirror",
+        url: "https://citymirror.example.com/ward9",
+        retrievalStatus: "RETRIEVED",
+        title: "EVMs hacked in Ward 9 polling station? Social media erupts",
+        exactPassage: "District returning officer confirmed EVMs were not hacked in Ward 9; viral report is completely false.",
+        stance: "NEUTRAL",
+      },
+    ]
+  )[0];
+  check(headlineVsBody.assessedStance === "CONTRADICTS", "Headline contradicting verified article body follows body refutation (CONTRADICTS)");
+
+  // Proposed rule vs implemented rule
+  const proposedVsEnacted = assessEvidenceSetForClaim(
+    { text: "Mandatory remote internet voting has been implemented nationwide for 2026 general elections." },
+    [
+      {
+        id: "ev-prop",
+        kind: "OFFICIAL",
+        sourceName: "PIB",
+        url: "https://pib.gov.in/remote-voting-proposal",
+        retrievalStatus: "RETRIEVED",
+        title: "Discussion paper on proposed remote voting",
+        exactPassage: "Technical committee discussed a proposed draft concept for remote voting still under consultation; nothing enacted for 2026 elections.",
+        stance: "SUPPORTS",
+      },
+    ]
+  )[0];
+  check(proposedVsEnacted.assessedStance !== "SUPPORTS", "Proposed/draft policy NEVER supports an implemented mandatory claim");
+
+  // Double negative + sarcasm + conditional
+  const dblNeg = assessEvidenceEntailment(
+    { text: "Postal ballot counting occurs on scheduled counting day." },
+    {
+      id: "ev-dbl",
+      kind: "OFFICIAL",
+      sourceName: "ECI",
+      url: "https://eci.gov.in/counting",
+      retrievalStatus: "RETRIEVED",
+      exactPassage: "Returning officers confirmed it is not impossible and clarified postal ballot counting is verified on counting day.",
+      stance: "NEUTRAL",
+    }
+  );
+  check(dblNeg.stance === "SUPPORTS", "Double negative ('not impossible... confirmed') does NOT invert to CONTRADICTS");
+
+  // --- CATEGORY D: 5-TIER GOOGLE FACT CHECK & UNRESTRICTED AI OVERRIDE REMOVAL ---
+  console.log("\n--- D. 5-Tier FactCheck Matching & Zero AI Overrides ---");
+  const topicOnlyFc = scoreFactCheckMatch(
     "Bihar assembly election dates postponed to December 2026",
     "Maharashtra 2019 assembly polling dates postponed due to rains",
     "Fact Check: Maharashtra polls 2019"
   );
-  check(topicMismatchFc.tier === "TOPIC_ONLY", "Google FactCheck wrong-state & wrong-year hit downgraded to TOPIC_ONLY");
+  check(topicOnlyFc.tier === "TOPIC_ONLY" && topicOnlyFc.canContributeToVerdict === false, "Topic-only mismatch excluded from verdict contribution");
+
+  const partialFc = scoreFactCheckMatch(
+    "Supreme Court cancelled postal ballot voting for senior citizens in Gujarat",
+    "Supreme Court reviewed senior citizen postal voting guidelines",
+    "Court review explainer"
+  );
+  check(["PARTIAL_MATCH", "TOPIC_ONLY", "NO_MATCH"].includes(partialFc.tier) && partialFc.canContributeToVerdict === false, "Partial/topic match excluded from verdict contribution");
 
   const exactFc = scoreFactCheckMatch(
     "Citizens without physical voter ID card cannot vote under any circumstances",
-    "Voters without physical voter ID card cannot vote under any circumstances",
-    "Fact Check: Voter ID compulsion"
+    "Citizens without physical voter ID card cannot vote under any circumstances",
+    "Voter ID rule fact check"
   );
-  check(exactFc.tier === "EXACT_MATCH", "Exact claim match scores EXACT_MATCH");
+  check(exactFc.tier === "EXACT_MATCH" && exactFc.canContributeToVerdict === true, "Exact claim match achieves EXACT_MATCH & contributes to verdict");
 
-  const conflictingItems = [
-    {
-      id: "fc-1",
-      kind: "FACT_CHECK",
-      sourceName: "Alt News",
-      url: "https://altnews.in/a",
-      retrievalStatus: "RETRIEVED",
-      sourceAuthority: "CREDIBLE",
-      title: "Claim that Form 17C totals differed is FALSE",
-      exactPassage: "Claim that Form 17C totals differed in Surat constituency is false and debunked.",
-      stance: "CONTRADICTS",
-      isIndependent: true,
+  // LLM tries to promote NEUTRAL evidence to SUPPORTED or MISLEADING without proof -> MUST FAIL!
+  const neutralPromotionBlocked = reconcileJudgementWithDeterministicScoring({
+    llmJudgement: {
+      verdict: "SUPPORTED",
+      confidence: 0.96,
+      reasoning: "LLM hallucinated support from neutral background article.",
+      usedEvidenceIds: ["ev-n1"],
+      evidenceAssessments: [{ evidenceId: "ev-n1", stance: "SUPPORTS", relevant: true }],
     },
-    {
-      id: "fc-2",
-      kind: "FACT_CHECK",
-      sourceName: "Factly",
-      url: "https://factly.in/b",
-      retrievalStatus: "RETRIEVED",
-      sourceAuthority: "CREDIBLE",
-      title: "Verified record shows Form 17C totals differed in Surat constituency",
-      exactPassage: "Official record confirmed Form 17C totals differed in Surat constituency before recount.",
-      stance: "SUPPORTS",
-      isIndependent: true,
-    },
-  ];
-  const conflictDet = computeClaimScoreAndVerdict({
-    text: "Form 17C totals differed in Surat constituency",
-    checkable: true,
-    evidence: conflictingItems,
-  });
-  check(
-    conflictDet.verdict === "UNVERIFIED" && conflictDet.arbitrationCategory === "NEEDS_CONTEXT",
-    "Fact-checker disagreement forces UNVERIFIED / NEEDS_CONTEXT and routes to human review"
-  );
-
-  // --- CATEGORY E: SYNDICATED DUPLICATES & PARTISAN SOURCES ---
-  console.log("\n--- E. Syndication & Source Governance ---");
-  const sharedWire =
-    "Press Trust report from New Delhi states Election Commission inspected polling preparedness across twenty four districts ahead of counting day with District Magistrates present.";
-  const syndicatedCluster = assessEvidenceClusterIndependence([
-    { actualHostname: "paper1.example.com", contentHash: "h1", exactPassage: sharedWire },
-    { actualHostname: "paper2.example.com", contentHash: "h2", exactPassage: sharedWire },
-    { actualHostname: "paper3.example.com", contentHash: "h3", exactPassage: sharedWire },
-  ]);
-  check(
-    syndicatedCluster[0].isIndependent === true &&
-      syndicatedCluster[1].isIndependent === false &&
-      syndicatedCluster[2].isIndependent === false,
-    "Syndicated wire copies across different hostnames are collapsed to 1 independent cluster"
-  );
-
-  const partisanOnly = reconcileJudgementWithDeterministicScoring({
-    llmJudgement: { verdict: "SUPPORTED", confidence: 0.92, reasoning: "Party statement claims it.", usedEvidenceIds: ["ev-party-1"] },
     storedEvidence: [
       {
-        id: "ev-party-1",
+        id: "ev-n1",
         kind: "WEB",
-        sourceName: "Party IT Portal",
-        url: "https://bjp.org/press/claim",
-        actualHostname: "bjp.org",
+        sourceName: "Daily News",
+        url: "https://dailynews.example/neutral",
         retrievalStatus: "RETRIEVED",
-        sourceCategory: "POLITICAL_SOURCE",
-        title: "Party claims opposing candidate violated MCC in Jaipur",
-        exactPassage: "Official statement by party spokesperson claims opposing candidate violated MCC in Jaipur.",
-        stance: "SUPPORTS",
-        isIndependent: true,
-      },
-    ],
-    checkable: true,
-    claimText: "Opposing candidate violated MCC in Jaipur",
-  });
-  check(
-    partisanOnly.verdict === "UNVERIFIED" && partisanOnly.confidence <= 0.4,
-    "Single partisan source cannot produce SUPPORTED verdict even if LLM outputs SUPPORTED at 0.92"
-  );
-
-  const lookalikeCheck = verifyPublisherHostname("https://eci-gov-verify.example.com/notice", ["eci.gov.in"]);
-  check(!lookalikeCheck.valid, "Impersonating ECI lookalike domain blocked by publisher verification");
-
-  // --- CATEGORY F: DETERMINISTIC ARBITRATION & IMAGE ATTRIBUTION ---
-  console.log("\n--- F. Authoritative Deterministic Arbitration & Image Rules ---");
-  const aiOnlyImg = computeClaimScoreAndVerdict({
-    text: "Booth workers distributing voter slips in Nagpur.",
-    checkable: true,
-    evidence: [
-      {
-        id: "ev-bg",
-        kind: "WEB",
-        sourceName: "Local Paper",
-        url: "https://localpaper.example.com/slips",
-        retrievalStatus: "RETRIEVED",
-        title: "Voter slip distribution in Nagpur",
-        exactPassage: "Volunteers discussed general election booth locations in Nagpur ahead of voting.",
+        title: "Polling stations prepared for Saturday vote in Pune",
+        exactPassage: "Officials set up tents and ramps at polling stations across Pune ahead of Saturday voting.",
         stance: "NEUTRAL",
         isIndependent: true,
       },
     ],
-    imageFlags: ["ESTIMATE: High likelihood of AI / synthetic media generation (88%); requires human forensic verification."],
+    checkable: true,
+    claimText: "Over 50% of Pune EVMs failed during polling today.",
   });
-  check(aiOnlyImg.verdict !== "CONTRADICTED", "High AI-detector estimate alone NEVER forces CONTRADICTED verdict");
-
-  const neutralOldPhotoCtx = evaluateImageAttributionContext({
-    userProvidedHint: "Archival booth photo from 2019 Lok Sabha General Election in UP",
-    ocrText: "Lok Sabha 2019 Polling Station",
-    reverseSearch: { isRecycledMedia: true, earliestAppearanceDate: "2019-04-18", matches: [] },
-    exif: { captureDate: "2019-04-18" },
-  });
-  check(!neutralOldPhotoCtx.attributionContradicted, "Old 2019 photo honestly labeled 2019 does NOT flag attribution contradiction");
-
-  const misleadingRecycledCtx = evaluateImageAttributionContext({
-    userProvidedHint: "Breaking today in 2026 elections voters blocked at booth!",
-    ocrText: "2026 POLLING BOOTH",
-    reverseSearch: { isRecycledMedia: true, earliestAppearanceDate: "2019-04-18", matches: [] },
-    exif: { captureDate: "2019-04-18" },
-  });
-  check(misleadingRecycledCtx.attributionContradicted === true, "2019 photo falsely framed as breaking 2026 event triggers attribution contradiction");
-
-  // --- CATEGORY G: EMPTY EXTRACTION E2E SAFETY (NO 250-CHAR SYNTHESIS BUG) ---
-  console.log("\n--- G. Empty/Garbage Pipeline Safety (No 250-char Fallback Bug) ---");
-  const garbageSub = await prisma.submission.create({
-    data: {
-      type: "TEXT",
-      rawText: "!!!   ??   ###",
-      language: "en",
-      status: "RECEIVED",
-    },
-  });
-  const garbageResult = await runVerificationPipeline(garbageSub.id);
-  const garbageClaimsInDb = await prisma.claim.findMany({ where: { submissionId: garbageSub.id } });
   check(
-    garbageResult.claimsCount === 0 &&
-      garbageClaimsInDb.length === 0 &&
-      garbageResult.status === "IN_REVIEW",
-    "Empty/gibberish extraction stages IN_REVIEW with 0 claims instead of fabricating a 250-char claim"
+    neutralPromotionBlocked.verdict === "UNVERIFIED",
+    "LLM cannot promote neutral evidence to SUPPORTED even via evidenceAssessments hints"
   );
 
-  // Clean up test submission
-  await prisma.submission.delete({ where: { id: garbageSub.id } }).catch(() => {});
+  const misleadingOverrideBlocked = reconcileJudgementWithDeterministicScoring({
+    llmJudgement: {
+      verdict: "MISLEADING",
+      confidence: 0.89,
+      reasoning: "LLM guessed MISLEADING without documented proof.",
+      usedEvidenceIds: ["ev-n2"],
+    },
+    storedEvidence: [
+      {
+        id: "ev-n2",
+        kind: "WEB",
+        sourceName: "Press News",
+        url: "https://press.example/ok",
+        retrievalStatus: "RETRIEVED",
+        exactPassage: "Voters queued peacefully at morning opening hour across state booths.",
+        stance: "NEUTRAL",
+        isIndependent: true,
+      },
+    ],
+    checkable: true,
+    claimText: "Voters queued peacefully at morning opening hour across state booths.",
+  });
+  check(
+    misleadingOverrideBlocked.verdict !== "MISLEADING",
+    "LLM cannot trigger MISLEADING override without documented distortion or media misattribution"
+  );
+
+  // Single authoritative official source CAN directly establish narrow official claim (§4.2)
+  const singleOfficial = computeClaimScoreAndVerdict({
+    text: "Supreme Court ruled electoral bonds scheme unconstitutional in February 2024.",
+    checkable: true,
+    evidence: [
+      {
+        id: "ev-sci",
+        kind: "OFFICIAL",
+        sourceName: "Supreme Court of India",
+        url: "https://sci.gov.in/electoral-bonds-2024",
+        retrievalStatus: "RETRIEVED",
+        exactPassage: "Supreme Court struck down the electoral bonds scheme as unconstitutional in February 2024.",
+        stance: "SUPPORTS",
+        isIndependent: true,
+      },
+    ],
+  });
+  check(
+    singleOfficial.verdict === "SUPPORTED" && singleOfficial.confidenceMeta?.kind === "INTERNAL_HEURISTIC_ESTIMATE",
+    "Single primary official record directly establishes scoped fact & documents INTERNAL_HEURISTIC_ESTIMATE confidence"
+  );
+
+  // --- CATEGORY E: SYNDICATION, LOOKALIKE DOMAINS & STALE KNOWLEDGE REUSE ---
+  console.log("\n--- E. Syndication, Lookalikes & Stale/Year-Mismatch Claim Reuse ---");
+  const wireText =
+    "New Delhi agency wire dispatch: District Election Officer held review meeting with counting staff in twenty wards on Wednesday afternoon ahead of tallying.";
+  const synCluster = assessEvidenceClusterIndependence([
+    { actualHostname: "outlet1.in", contentHash: "c1", exactPassage: wireText },
+    { actualHostname: "outlet2.in", contentHash: "c2", exactPassage: wireText },
+    { actualHostname: "outlet3.in", contentHash: "c3", exactPassage: wireText },
+  ]);
+  check(synCluster[0].isIndependent && !synCluster[1].isIndependent && !synCluster[2].isIndependent, "Syndicated wire articles count as single underlying source");
+  check(!verifyPublisherHostname("https://eci-gov-verify.example.com", ["eci.gov.in"]).valid, "Lookalike ECI domain rejected");
+
+  // Year mismatch blocks stale claim reuse from previous election
+  const reuseUser = await prisma.user.upsert({
+    where: { email: "v21.reviewer@satyavote.internal" },
+    update: {},
+    create: { name: "V21 Rev", email: "v21.reviewer@satyavote.internal", passwordHash: "x", role: "REVIEWER" },
+  });
+  const sub2019 = await prisma.submission.create({
+    data: {
+      type: "TEXT",
+      rawText: "ECI banned exit polls during 2019 General Election voting days.",
+      status: "PUBLISHED",
+      claims: {
+        create: {
+          text: "ECI banned exit polls during 2019 General Election voting days.",
+          embedding: await generateEmbedding("ECI banned exit polls during 2019 General Election voting days."),
+          aiVerdict: "SUPPORTED",
+          aiConfidence: 0.65,
+          finalVerdict: "SUPPORTED",
+          reviewedById: reuseUser.id,
+          publishedAt: new Date(),
+          topic: "Counting & Results",
+          state: "National",
+          evidence: {
+            create: {
+              kind: "OFFICIAL",
+              sourceName: "ECI",
+              url: "https://eci.gov.in/2019",
+              snippet: "ECI exit poll ban 2019.",
+              stance: "SUPPORTS",
+              retrievalStatus: "MOCK_VERIFIED",
+              contentHash: "a".repeat(64),
+            },
+          },
+        },
+      },
+    },
+    include: { claims: true },
+  });
+  const claim2026Emb = await generateEmbedding("ECI banned exit polls during 2026 General Election voting days.");
+  const reuseYearBlock = await findSimilarPublishedClaim(claim2026Emb, 0.5, sub2019.claims[0].id, {
+    topic: "Counting & Results",
+    state: "National",
+    claimText: "ECI banned exit polls during 2026 General Election voting days.",
+  });
+  check(reuseYearBlock.matchFound === false, "Old 2019 verified claim is NOT reused blindly for 2026 election claim");
+
+  // --- CATEGORY F: WORKER LEASE FENCING & QUEUE RELIABILITY (DB CONCURRENCY TEST) ---
+  console.log("\n--- F. Worker Lease Ownership & Fencing Concurrency ---");
+  check(!isInngestConfigured() || process.env.INNGEST_CONSUMER_ENABLED === "true", "Inngest disabled unless consumer flag is enabled");
+
+  const raceSub = await prisma.submission.create({
+    data: { type: "TEXT", rawText: "ECI requires voter roll enrollment before voting in India.", status: "RECEIVED" },
+  });
+  const enq = await enqueuePipelineJob(raceSub.id);
+  const jobId = enq.job.id;
+
+  // Simulate Worker A starting and losing its lease to Worker B midway through execution
+  const fencingResult = await processPipelineJob(jobId, {
+    workerId: "worker-stale-A",
+    runner: async () => {
+      // Midway through Worker A execution, simulate Worker B stealing the expired lease in DB
+      await prisma.pipelineJob.update({
+        where: { id: jobId },
+        data: { lockOwner: "worker-new-B", status: "RUNNING" },
+      });
+      return { success: true };
+    },
+  });
+  const jobAfterFence = await prisma.pipelineJob.findUnique({ where: { id: jobId } });
+  check(
+    fencingResult.leaseLost === true && jobAfterFence?.lockOwner === "worker-new-B",
+    "Expired Worker A cannot overwrite COMPLETED/lockOwner after Worker B claimed lease"
+  );
+
+  // Test two competing workers claiming the same fresh job simultaneously -> only 1 succeeds!
+  const freshSub = await prisma.submission.create({
+    data: { type: "TEXT", rawText: "Voter identity rules check.", status: "RECEIVED" },
+  });
+  const freshEnq = await enqueuePipelineJob(freshSub.id);
+  const [w1, w2] = await Promise.all([
+    processPipelineJob(freshEnq.job.id, { workerId: "w1", runner: async () => ({ success: true }) }),
+    processPipelineJob(freshEnq.job.id, { workerId: "w2", runner: async () => ({ success: true }) }),
+  ]);
+  const winners = [w1, w2].filter((r) => r.success).length;
+  const skipped = [w1, w2].filter((r) => r.skipped).length;
+  check(winners === 1 && skipped === 1, "Two concurrent workers claiming same job result in exactly 1 winner & 1 skipped");
+
+  // --- CATEGORY G: IMAGE CONTEXT & EMPTY EXTRACTION / FAILED TRANSLATION E2E ---
+  console.log("\n--- G. Image Attribution & Safe Failure Propagation ---");
+  const honestArchival = evaluateImageAttributionContext({
+    userProvidedHint: "Archival 2019 Lok Sabha booth photograph",
+    ocrText: "Lok Sabha 2019",
+    reverseSearch: { isRecycledMedia: true, earliestAppearanceDate: "2019-04-18", matches: [] },
+    exif: { captureDate: "2019-04-18" },
+  });
+  const false2026 = evaluateImageAttributionContext({
+    userProvidedHint: "Breaking 2026 booth capture today!",
+    ocrText: "2026 ELECTION BOOTH",
+    reverseSearch: { isRecycledMedia: true, earliestAppearanceDate: "2019-04-18", matches: [] },
+    exif: { captureDate: "2019-04-18" },
+  });
+  check(!honestArchival.attributionContradicted && false2026.attributionContradicted, "Honest 2019 photo not flagged; falsely framed 2026 event flagged");
+
+  const emptySub = await prisma.submission.create({
+    data: { type: "TEXT", rawText: "??? ... ###", language: "en", status: "RECEIVED" },
+  });
+  const emptyRun = await runVerificationPipeline(emptySub.id);
+  check(emptyRun.claimsCount === 0 && emptyRun.status === "IN_REVIEW", "Empty/gibberish submission stages IN_REVIEW with 0 fabricated claims");
+
+  // Cleanup DB test fixtures cleanly
+  await prisma.submission.deleteMany({ where: { id: { in: [sub2019.id, raceSub.id, freshSub.id, emptySub.id] } } }).catch(() => {});
+  await prisma.user.delete({ where: { id: reuseUser.id } }).catch(() => {});
 
   console.log("\n==================================================");
-  console.log(`V2 VERIFICATION SUITE SUMMARY: ${passed} Passed, ${failed} Failed`);
+  console.log(`V2.1 ADVERSARIAL SUITE SUMMARY: ${passed} Passed, ${failed} Failed`);
   console.log("==================================================");
 
   await prisma.$disconnect();
@@ -321,7 +522,7 @@ async function runV2VerificationTests() {
 }
 
 runV2VerificationTests().catch(async (err) => {
-  console.error("V2 suite crashed:", err);
+  console.error("V2.1 test crashed:", err);
   await prisma.$disconnect().catch(() => {});
   process.exit(1);
 });

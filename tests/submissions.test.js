@@ -128,7 +128,7 @@ async function runPhase1Tests() {
             type: SubmissionType.IMAGE,
             imageUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
             rawText: "Flyer claiming voting times extended to 10 PM.",
-            language: "hi",
+            language: "en",
             status: SubmissionStatus.RECEIVED,
         },
     });
@@ -139,7 +139,7 @@ async function runPhase1Tests() {
             event: "SUBMISSION_RECEIVED",
             entity: "Submission",
             entityId: imageSub.id,
-            metadata: { type: "IMAGE", language: "hi" },
+            metadata: { type: "IMAGE", language: "en" },
         },
     });
     assert(auditImage.entityId === imageSub.id, "AuditLog created for IMAGE submission");

@@ -120,7 +120,7 @@ export default async function ShareableClaimPage({ params }) {
         <div className="space-y-3 pt-1">
           <div className="flex items-center justify-between">
             <span className="text-[11px] uppercase tracking-wider font-semibold text-[#B9BBAF] font-mono">
-              Verified Statement (Analysis Translation)
+              Verified Statement
             </span>
             {claim.language !== "en" && (
               <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1C211C] text-[#A3D995] border border-[#454D3E] flex items-center gap-1">

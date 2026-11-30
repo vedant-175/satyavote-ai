@@ -26,8 +26,8 @@
                                      v                         |
 +-----------------------------------------------------------------------+
 |                VERIFICATION PIPELINE V2 (lib/pipeline/orchestrator.js)   |
-|  1. CONTENT_EXTRACTION / IMAGE_ANALYSIS + Language & Safe Translation  |
-|     (Zero live mock translation; fidelity gate; original-language trace)|
+|  1. CONTENT_EXTRACTION / IMAGE_ANALYSIS + English-Only Language Gate   |
+|     (Passes English through cleanly; fails closed on non-English input) |
 |  2. CLAIM_EXTRACTION (claim-extraction.v2 -> Atomic SPO/Entities;      |
 |     Zero 250-char fallback synthesis -> safe IN_REVIEW on empty/fail)  |
 |  3. EMBEDDING_GENERATION (gemini-embedding-001; disabled on failure)    |
@@ -87,12 +87,13 @@ Every sensitive endpoint enforces authorization inside the server handler or its
 
 ---
 
-## 4. Pipeline Job Lifecycle & Idempotency (`lib/pipeline/queue.js`)
+## 4. Pipeline Job Lifecycle, Lease Fencing & Scheduling (`lib/pipeline/queue.js`)
 
 - **Job States (`PipelineJobStatus`)**: `PENDING` -> `RUNNING` -> `COMPLETED` | `FAILED` (exponential backoff `2^attempt * 15s`) -> `DEAD_LETTER` (after `maxAttempts = 3`).
+- **Lease Ownership & Fencing**: Workers claim jobs atomically and carry a unique `lockOwner` (`workerId`). Completion, retry/failure transitions, and orchestrator final submission updates all check `lockOwner === workerId && status === "RUNNING"`, preventing a stalled/expired worker from overwriting a newer worker's state (`LEASE_LOST`).
 - **Step States (`PipelineRunStatus`)**: `PENDING` -> `RUNNING` -> `COMPLETED` | `FAILED` tracked per `(submissionId, step, attempt)` unique key.
-- **Recovery**: Stale `RUNNING` leases (> 3 minutes) and due `FAILED` retries can be reclaimed atomically via `recoverPendingPipelineJobs()` (`/api/pipeline/worker` or authorized detail recovery).
-- **Providers**: Uses Inngest Cloud when `INNGEST_EVENT_KEY` is configured; otherwise persists and executes via the Supabase PostgreSQL `PipelineJob` queue (`provider: "POSTGRES_QUEUE"`).
+- **Recovery & Scheduling**: `GET`/`POST /api/pipeline/worker` drains due/stale jobs via `recoverPendingPipelineJobs()`. Scheduled cron is wired in `vercel.json` (`0 0 * * *`, adaptable to `*/5 * * * *` on Vercel Pro).
+- **Providers**: Defaults to PostgreSQL (`POSTGRES_QUEUE`). Uses Inngest only when BOTH `INNGEST_EVENT_KEY` and explicit consumer flag `INNGEST_CONSUMER_ENABLED="true"` are configured.
 
 ---
 

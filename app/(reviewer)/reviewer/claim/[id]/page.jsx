@@ -357,8 +357,11 @@ export default function ClaimReviewPage({ params }) {
                   >
                     {claim.aiVerdict}
                   </span>
-                  <span className="text-xs text-[#B9BBAF] font-mono">
-                    {(claim.aiConfidence * 100).toFixed(0)}% Confidence
+                  <span
+                    title="Internal heuristic score reflecting source authority and entailment (not a calibrated probability)"
+                    className="text-xs text-[#B9BBAF] font-mono"
+                  >
+                    {(claim.aiConfidence * 100).toFixed(0)}% Heuristic Score
                   </span>
                 </div>
               </div>

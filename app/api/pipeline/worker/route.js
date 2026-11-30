@@ -4,12 +4,7 @@ import { recoverPendingPipelineJobs } from "@/lib/pipeline/queue";
 
 export const maxDuration = 60;
 
-/**
- * POST /api/pipeline/worker
- * Drains pending, backoff-ready FAILED, and stale RUNNING PipelineJob records.
- * Authorized ONLY via CRON_SECRET Bearer token or authenticated ADMIN user.
- */
-export async function POST(req) {
+async function handleWorkerRequest(req) {
   const cronSecret = process.env.CRON_SECRET?.trim();
   const authHeader = req.headers.get("authorization") || "";
   const isCronAuthorized = Boolean(cronSecret && authHeader === `Bearer ${cronSecret}`);
@@ -41,6 +36,7 @@ export async function POST(req) {
           status: r.job?.status,
           success: Boolean(r.success),
           deadLetter: Boolean(r.deadLetter),
+          leaseLost: Boolean(r.leaseLost),
         })),
       },
     });
@@ -51,4 +47,16 @@ export async function POST(req) {
       { status: 500 }
     );
   }
+}
+
+/**
+ * GET /api/pipeline/worker (Vercel Scheduled Cron entrypoint) & POST /api/pipeline/worker (Admin/Manual trigger)
+ * Drains pending, backoff-ready FAILED, and stale RUNNING PipelineJob records.
+ */
+export async function GET(req) {
+  return handleWorkerRequest(req);
+}
+
+export async function POST(req) {
+  return handleWorkerRequest(req);
 }

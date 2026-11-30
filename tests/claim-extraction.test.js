@@ -57,7 +57,7 @@ async function runPhase2Tests() {
     assert(simSemantics > simUnrelated, `Related election claims have higher similarity (${simSemantics.toFixed(3)}) than unrelated sports text (${simUnrelated.toFixed(3)})`);
     // TEST 5: Prompt Versioning & Opinion vs Fact Checkability
     console.log("\n--- 5. Claim Extraction Prompt & Checkability Discrimination ---");
-    assert(PROMPT_VERSION === "claim-extraction.v1", "Prompt version constant is 'claim-extraction.v1'");
+    assert(PROMPT_VERSION === "claim-extraction.v2", "Prompt version constant is 'claim-extraction.v2'");
     const mockExtraction = mockClaimExtraction("ECI requires all voters to show voter ID. I think candidate X is the greatest leader ever and will win easily.");
     assert(mockExtraction.claims.length >= 2, `Extracted ${mockExtraction.claims.length} atomic claims`);
     const factualClaim = mockExtraction.claims.find((c) => c.type === "FACTUAL" || c.type === "PROCEDURAL");

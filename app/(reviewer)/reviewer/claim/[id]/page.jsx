@@ -318,11 +318,36 @@ export default function ClaimReviewPage({ params }) {
               "{claim.text}"
             </p>
 
+            {claim.originalText && claim.originalText !== claim.text && (
+              <div className="p-2.5 rounded-lg bg-[#1C211C] border border-[#454D3E] text-xs text-[#B9BBAF]">
+                <span className="text-[10px] font-mono uppercase text-[#788766] block mb-0.5">
+                  Original Untranslated Source ({claim.language.toUpperCase()}):
+                </span>
+                <span className="italic">"{claim.originalText}"</span>
+              </div>
+            )}
+
+            {claim.v2Metadata?.entities && claim.v2Metadata.entities.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#1C211C] text-[#A3D995] border border-[#384E34] uppercase">
+                  {claim.v2Metadata.claimType || "FACTUAL"}
+                </span>
+                {claim.v2Metadata.entities.slice(0, 6).map((ent, idx) => (
+                  <span
+                    key={idx}
+                    className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#1C211C] text-[#B9BBAF] border border-[#454D3E]"
+                  >
+                    {ent}
+                  </span>
+                ))}
+              </div>
+            )}
+
             <div className="p-3.5 rounded-xl bg-[#1C211C] border border-[#454D3E] space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-[#F1F0E8] flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-[#788766]" />
-                  <span>AI Suggested Grounding</span>
+                  <span>Deterministic Arbitration & AI Grounding</span>
                 </span>
                 <div className="flex items-center gap-2">
                   <span
@@ -342,6 +367,26 @@ export default function ClaimReviewPage({ params }) {
                 <p className="text-xs text-[#B9BBAF] leading-relaxed pt-1">
                   {claim.aiReasoning}
                 </p>
+              )}
+
+              {claim.v2Metadata?.conflicts?.hasConflict && (
+                <div className="p-2 rounded bg-[#332515] border border-[#57432B] text-[#E5A963] text-[11px] flex items-start gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>{claim.v2Metadata.conflicts.summary || "Evidence conflict detected; resolve before certification."}</span>
+                </div>
+              )}
+
+              {claim.v2Metadata?.limitations && claim.v2Metadata.limitations.length > 0 && (
+                <div className="pt-1 border-t border-[#454D3E]/60">
+                  <span className="text-[10px] font-mono uppercase text-[#B9BBAF] block mb-1">
+                    Verification Limitations & Advisories:
+                  </span>
+                  <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-[#B9BBAF]">
+                    {claim.v2Metadata.limitations.slice(0, 4).map((lim, i) => (
+                      <li key={i}>{lim}</li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </div>
           </div>
@@ -427,6 +472,16 @@ export default function ClaimReviewPage({ params }) {
                             {ev.retrievalStatus}
                           </span>
                         )}
+                        {ev.v2Assessment?.relevanceStatus && (
+                          <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[#1C211C] text-[#B9BBAF] border border-[#454D3E]">
+                            REL: {ev.v2Assessment.relevanceStatus} ({Math.round((ev.v2Assessment.relevanceScore || 0) * 100)}%)
+                          </span>
+                        )}
+                        {ev.isIndependent === false && (
+                          <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[#332515] text-[#E5A963] border border-[#57432B]">
+                            SYNDICATED / DUPLICATE
+                          </span>
+                        )}
                         {ev.actualHostname && (
                           <span className="text-[10px] font-mono text-[#B9BBAF]">
                             [{ev.actualHostname}]
@@ -435,12 +490,18 @@ export default function ClaimReviewPage({ params }) {
                       </div>
                       <span
                         className={`text-[10px] font-mono px-2 py-0.5 rounded font-semibold border ${getStanceStyle(
-                          ev.stance
+                          ev.v2Assessment?.stance || ev.stance
                         )}`}
                       >
-                        {ev.stance}
+                        {ev.v2Assessment?.stance || ev.stance}
                       </span>
                     </div>
+
+                    {ev.v2Assessment?.assessmentReason && (
+                      <div className="text-[10px] font-mono text-[#788766]">
+                        Entailment Check: {ev.v2Assessment.assessmentReason}
+                      </div>
+                    )}
 
                     {ev.title && (
                       <h4 className="text-xs font-medium text-[#F1F0E8]">{ev.title}</h4>

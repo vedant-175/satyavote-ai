@@ -53,6 +53,27 @@ export const OFFICIAL_ELECTION_DOMAINS = [
     notes: "State election authority for Bihar.",
     officialFor: "Bihar State Elections",
   },
+  {
+    domain: "sci.gov.in",
+    name: "Supreme Court of India",
+    tier: "OFFICIAL",
+    notes: "Apex constitutional court orders and electoral law judgements.",
+    officialFor: "Indian Judiciary / Electoral Law",
+  },
+  {
+    domain: "egazette.gov.in",
+    name: "The Gazette of India",
+    tier: "OFFICIAL",
+    notes: "Official statutory gazette notifications.",
+    officialFor: "Government of India Statutory Notifications",
+  },
+  {
+    domain: "indiacode.nic.in",
+    name: "India Code Statutory Repository",
+    tier: "OFFICIAL",
+    notes: "Official repository of Representation of the People Act and election laws.",
+    officialFor: "Indian Election Statutes",
+  },
 ];
 
 export const CREDIBLE_FACTCHECKERS = [

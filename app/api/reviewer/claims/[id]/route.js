@@ -77,6 +77,18 @@ export async function GET(req, { params }) {
       );
     }
 
+    const v2Audit = await prisma.auditLog
+      .findFirst({
+        where: { entity: "Claim", entityId: claimId, event: "CLAIM_V2_ASSESSMENT" },
+        orderBy: { createdAt: "desc" },
+      })
+      .catch(() => null);
+
+    const hydratedEvidence = (claim.evidence || []).map((ev) => ({
+      ...ev,
+      v2Assessment: ev.rawJson && typeof ev.rawJson === "object" ? ev.rawJson.v2Assessment || null : null,
+    }));
+
     const sanitizedSubmission = {
       ...claim.submission,
       imageAccessUrl: claim.submission.imageStorageKey
@@ -89,6 +101,8 @@ export async function GET(req, { params }) {
       status: "success",
       data: {
         ...claim,
+        evidence: hydratedEvidence,
+        v2Metadata: v2Audit?.metadata || null,
         submission: sanitizedSubmission,
       },
     });

@@ -25,15 +25,18 @@
                                      |                         ^
                                      v                         |
 +-----------------------------------------------------------------------+
-|                VERIFICATION PIPELINE (lib/pipeline/orchestrator.js)   |
-|  1. CONTENT_EXTRACTION / IMAGE_ANALYSIS (Pinned safeFetch / Vision OCR)|
-|  2. CLAIM_EXTRACTION (Structured JSON LLM -> Atomic checkable claims) |
-|  3. EMBEDDING_GENERATION (gemini-embedding-001; disabled on failure)  |
-|  4. KNOWLEDGE_REUSE (Model/dim/jurisdiction/evidence/freshness match) |
-|  5. EVIDENCE_GATHERING (ECI/PIB hostname verification + real page     |
-|     retrieval -> exactPassage + SHA-256 contentHash + independence)   |
-|  6. AI_JUDGEMENT -> Layer 3-5 Evidence ID validation + deterministic  |
-|     scoring reconciliation -> provisional status AI_SUGGESTED         |
+|                VERIFICATION PIPELINE V2 (lib/pipeline/orchestrator.js)   |
+|  1. CONTENT_EXTRACTION / IMAGE_ANALYSIS + Language & Safe Translation  |
+|     (Zero live mock translation; fidelity gate; original-language trace)|
+|  2. CLAIM_EXTRACTION (claim-extraction.v2 -> Atomic SPO/Entities;      |
+|     Zero 250-char fallback synthesis -> safe IN_REVIEW on empty/fail)  |
+|  3. EMBEDDING_GENERATION (gemini-embedding-001; disabled on failure)    |
+|  4. KNOWLEDGE_REUSE (Model/dim/jurisdiction/evidence/freshness match)  |
+|  5. EVIDENCE_GATHERING + 8-Concept Assessment (lib/evidence/assess.js) |
+|     Discovery -> SSRF Retrieval -> Extraction -> Semantic Relevance -> |
+|     Entailment -> Cluster/Syndication Independence -> Subject Authority|
+|  6. AI_JUDGEMENT -> Authoritative Deterministic Verdict Arbitration    |
+|     (lib/scoring/score.js) -> provisional AI_SUGGESTED + traceId logs  |
 +------------------------------------+----------------------------------+
                                      v
 +-----------------------------------------------------------------------+
@@ -75,9 +78,12 @@ Every sensitive endpoint enforces authorization inside the server handler or its
 2. **Hostname & Lookalike Verification (`config/sources.js`)**: For ECI/PIB searches, resolved hostnames are checked strictly against official domains (`eci.gov.in`, `pib.gov.in`, state CEO portals). Impersonation/lookalike domains (`eci-gov-in.example.com`, `eci.gov.in.attacker.example`, `fakepib.in`) are rejected.
 3. **SSRF-Safe Retrieval (`lib/security/ssrf.js`)**: `safeFetch` validates scheme, port, credentials, and DNS with a 3s timeout, then pins the TCP/TLS socket `lookup` callback to the validated IP while validating redirects hop-by-hop and enforcing streamed byte ceilings.
 4. **Content Extraction & Hashing**: Cheerio extracts the article body and relevant passage (`exactPassage`), reads publication dates ONLY when present in metadata tags, and computes `contentHash = SHA-256(canonicalUrl | actualHostname | retrievedText)`.
-5. **Failure Honesty**: If retrieval fails (`404`, network error, timeout, unsupported MIME, empty text), `retrievalStatus` is stored as `DISCOVERED_UNRETRIEVED` or `FETCH_FAILED`, `contentHash` remains `null`, and `stance` is forced to `NEUTRAL` so unretrieved snippets never influence scoring.
-6. **Live Deterministic Reconciliation (`lib/scoring/score.js`)**:
-   - Step 5 persists `Evidence` rows first, supplies real database IDs to the LLM judgement prompt, validates returned `usedEvidenceIds` against DB rows, runs `computeClaimScoreAndVerdict()`, caps confidence conservatively by retrieved authority/independence/freshness, and forces `UNVERIFIED` when usable retrieved evidence is absent or conflicting.
+5. **Failure Honesty**: If retrieval fails (`404`, network error, timeout, unsupported MIME, empty text), `retrievalStatus` is stored as `DISCOVERED_UNRETRIEVED` or `FETCH_FAILED`, `contentHash` remains `null`, and `assessedStance` is forced to `UNAVAILABLE` so unretrieved leads never influence scoring.
+6. **8-Concept Evidence Separation (`lib/evidence/assess.js`)**:
+   - Explicitly evaluates Discovery vs Retrieval vs Extraction (`EXTRACTED` | `PARTIAL` | `EMPTY` | `UNAVAILABLE`) vs Semantic Relevance (`HIGHLY_RELEVANT` | `RELEVANT` | `PARTIALLY_RELEVANT` | `IRRELEVANT`) vs Logical Entailment (`SUPPORTS` | `CONTRADICTS` | `NEUTRAL` | `INSUFFICIENT` | `IRRELEVANT` | `UNAVAILABLE`) vs Syndicated/Wire Cluster Independence (`Jaccard >= 0.72`) vs Subject Authority vs Temporal/Jurisdiction Match (`jurisdictionMatch`, `temporalMatch`).
+   - Google Fact Check (`lib/integrations/factcheck.js`) scores `claimReviewed` against the submitted claim (`scoreFactCheckMatch`), downgrading `TOPIC_ONLY` / year / jurisdiction / inverted-negation hits to neutral discovery context.
+7. **Authoritative Deterministic Verdict Arbitration (`lib/scoring/score.js`)**:
+   - Step 5 runs `reconcileJudgementWithDeterministicScoring()`, strips invalid/unretrieved IDs, merges strictly validated passage hints only on retrieved relevant items, enforces conservative guardrails (zero evidence -> `UNVERIFIED`; irrelevant/unretrieved only -> `UNVERIFIED`; single low-authority/partisan source -> `UNVERIFIED`; conflicting fact-checkers/official notices -> `UNVERIFIED`/`NEEDS_CONTEXT`; recycled imagery requires demonstrated caption/date contradiction to trigger `MISLEADING`), and computes deterministic confidence (`0.0–0.96`). LLM never overrides deterministic safety rules.
 
 ---
 

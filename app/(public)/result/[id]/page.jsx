@@ -907,13 +907,33 @@ export default function SubmissionResultPage({ params }) {
                 </div>
 
                 {/* Claim Statement Heading */}
-                <div className="py-1">
+                <div className="py-1 space-y-2">
                   <span className="text-[10px] font-mono uppercase tracking-wider text-[#B9BBAF] block mb-1">
                     Asserted Claim Statement:
                   </span>
                   <p className="text-base sm:text-lg font-semibold text-[#F1F0E8] leading-relaxed border-l-3 border-[#788766] pl-3.5 my-1 font-serif">
                     "{claim.text}"
                   </p>
+                  {claim.originalText && claim.originalText !== claim.text && (
+                    <div className="text-xs text-[#B9BBAF] bg-[#252A24] border border-[#454D3E] rounded p-2.5">
+                      <span className="text-[10px] font-mono uppercase text-[#86BF78] block mb-0.5">
+                        Original Language Text ({claim.language?.toUpperCase()}):
+                      </span>
+                      <span className="italic">"{claim.originalText}"</span>
+                    </div>
+                  )}
+                  {claim.v2Metadata?.entities && claim.v2Metadata.entities.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {claim.v2Metadata.entities.slice(0, 6).map((ent, idx) => (
+                        <span
+                          key={idx}
+                          className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#252A24] text-[#B9BBAF] border border-[#454D3E]"
+                        >
+                          {ent}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Similar Claim Match Banner */}
@@ -956,14 +976,21 @@ export default function SubmissionResultPage({ params }) {
 
                 {/* AI Grounded Reasoning (Clean neutral card) */}
                 {claim.aiReasoning && !claim.finalNote && (
-                  <div className="rounded-lg bg-[#252A24] border border-[#454D3E] p-4 space-y-1.5">
+                  <div className="rounded-lg bg-[#252A24] border border-[#454D3E] p-4 space-y-2">
                     <span className="text-[11px] uppercase font-mono font-bold text-[#86BF78] flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-[#86BF78]" />
-                      <span>AI Preliminary Reasoning & Explanation:</span>
+                      <span>Deterministic Arbitration & AI Preliminary Reasoning:</span>
                     </span>
                     <p className="text-xs text-[#B9BBAF] leading-relaxed pl-5">
                       {claim.aiReasoning}
                     </p>
+                    {claim.v2Metadata?.limitations && claim.v2Metadata.limitations.length > 0 && (
+                      <ul className="list-disc pl-8 space-y-0.5 text-[11px] text-[#B9BBAF]/90">
+                        {claim.v2Metadata.limitations.slice(0, 3).map((lim, i) => (
+                          <li key={i}>{lim}</li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 )}
 
@@ -1001,30 +1028,40 @@ export default function SubmissionResultPage({ params }) {
                               <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1C211C] text-[#B9BBAF] border border-[#454D3E] font-medium uppercase">
                                 {ev.kind}
                               </span>
+                              {ev.v2Assessment?.relevanceStatus && (
+                                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1C211C] text-[#B9BBAF] border border-[#454D3E]">
+                                  {ev.v2Assessment.relevanceStatus} ({Math.round((ev.v2Assessment.relevanceScore || 0) * 100)}%)
+                                </span>
+                              )}
+                              {ev.isIndependent === false && (
+                                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#332515] text-[#E5A963] border border-[#57432B]">
+                                  SYNDICATED
+                                </span>
+                              )}
                             </div>
 
                             {/* Clear Supporting vs Contradicting Stance Badge */}
                             <span
                               className={`text-[10px] font-mono uppercase px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1 ${
-                                ev.stance === "SUPPORTS"
+                                (ev.v2Assessment?.stance || ev.stance) === "SUPPORTS"
                                   ? "bg-[#1E2E1C] text-[#86BF78] border border-[#384E34]"
-                                  : ev.stance === "CONTRADICTS"
+                                  : (ev.v2Assessment?.stance || ev.stance) === "CONTRADICTS"
                                   ? "bg-[#331C1C] text-[#E57878] border border-[#573333]"
                                   : "bg-[#252A24] text-[#B9BBAF] border border-[#454D3E]"
                               }`}
                             >
-                              {ev.stance === "SUPPORTS" ? (
+                              {(ev.v2Assessment?.stance || ev.stance) === "SUPPORTS" ? (
                                 <>
                                   <CheckCircle2 className="w-3 h-3 text-[#86BF78]" />
                                   <span>SUPPORTS CLAIM</span>
                                 </>
-                              ) : ev.stance === "CONTRADICTS" ? (
+                              ) : (ev.v2Assessment?.stance || ev.stance) === "CONTRADICTS" ? (
                                 <>
                                   <AlertCircle className="w-3 h-3 text-[#E57878]" />
                                   <span>CONTRADICTS CLAIM</span>
                                 </>
                               ) : (
-                                <span>CONTEXTUAL CITATION</span>
+                                <span>{ev.v2Assessment?.stance || "CONTEXTUAL CITATION"}</span>
                               )}
                             </span>
                           </div>

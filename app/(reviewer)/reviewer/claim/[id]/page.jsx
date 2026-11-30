@@ -34,6 +34,7 @@ export default function ClaimReviewPage({ params }) {
   const [actionSuccess, setActionSuccess] = useState(null);
 
   const fetchClaim = async () => {
+
     setLoading(true);
     try {
       const res = await fetch(`/api/reviewer/claims/${claimId}`);
@@ -103,6 +104,7 @@ export default function ClaimReviewPage({ params }) {
 
   const getVerdictStyle = (v) => {
     switch (v) {
+      
       case "SUPPORTED":
         return "bg-[#1E2E1C] text-[#86BF78] border-[#384E34]";
       case "CONTRADICTED":

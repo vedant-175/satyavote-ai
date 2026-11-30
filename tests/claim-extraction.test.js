@@ -21,22 +21,22 @@ async function runPhase2Tests() {
             failed++;
         }
     }
-    // TEST 1: Language Detection
-    console.log("--- 1. Language Detection Tests ---");
+    // TEST 1: English-Only Language Detection
+    console.log("--- 1. Language Detection Tests (English-Only Guard) ---");
     const langEn = detectLanguage("ECI announces that voter slips with QR codes will be distributed.");
     assert(langEn === "en", "English text accurately detected as 'en'");
     const langHi = detectLanguage("चुनाव आयोग ने मतदान का समय बढ़ाने की घोषणा की है।");
-    assert(langHi === "hi", "Devanagari text accurately detected as 'hi'");
+    assert(langHi !== "en", "Non-English Devanagari script flagged as unsupported ('hi')");
     const langPa = detectLanguage("ਚੋਣ ਕਮਿਸ਼ਨ ਵੱਲੋਂ ਵੋਟਰ ਕਾਰਡ ਬਾਰੇ ਨਵੀਆਂ ਹਦਾਇਤਾਂ ਜਾਰੀ ਕੀਤੀਆਂ ਗਈਆਂ ਹਨ।");
-    assert(langPa === "pa", "Gurmukhi text accurately detected as 'pa'");
-    // TEST 2: Multilingual Translation & Normalization
-    console.log("\n--- 2. Multilingual Normalization Tests ---");
-    const transHi = await normalizeToEnglish("सोशल मीडिया पर दावा किया जा रहा है कि 99% बैटरी वाली ईवीएम में पहले से वोट सेट किए गए हैं");
-    assert(transHi.detectedLanguage === "hi", "Hindi claim flagged with correct source language");
-    assert(/EVM|battery|vote/i.test(transHi.englishText), "Hindi election keywords mapped to English");
-    const transPa = await normalizeToEnglish("ਦਾਅਵਾ ਕੀਤਾ ਜਾ ਰਿਹਾ ਹੈ ਕਿ ਜਿਨ੍ਹਾਂ ਵੋਟਰਾਂ ਕੋਲ ਆਧਾਰ ਕਾਰਡ ਨਹੀਂ ਹੈ ਉਹ ਵੋਟ ਨਹੀਂ ਪਾ ਸਕਦੇ");
-    assert(transPa.detectedLanguage === "pa", "Punjabi claim flagged with correct source language");
-    assert(/Aadhaar|vote/i.test(transPa.englishText), "Punjabi election keywords mapped to English");
+    assert(langPa !== "en", "Non-English Gurmukhi script flagged as unsupported ('pa')");
+    // TEST 2: English Pass-Through & Fail-Closed Non-English Rejection
+    console.log("\n--- 2. English Normalization & Non-English Rejection Tests ---");
+    const transEn = await normalizeToEnglish("ECI clarified that 12 alternative photo identity documents remain valid for polling.", "en");
+    assert(transEn.supported === true && transEn.translationStatus === "NOT_NEEDED" && !transEn.translationFailed, "English claim passes through cleanly without translation");
+    const transHi = await normalizeToEnglish("सोशल मीडिया पर दावा किया जा रहा है कि 99% बैटरी वाली ईवीएम में पहले से वोट सेट किए गए हैं", "hi");
+    assert(transHi.supported === false && transHi.translationStatus === "UNSUPPORTED_LANGUAGE" && transHi.translationFailed === true, "Hindi claim rejected fail-closed in English-only mode");
+    const transPa = await normalizeToEnglish("ਦਾਅਵਾ ਕੀਤਾ ਜਾ ਰਿਹਾ ਹੈ ਕਿ ਜਿਨ੍ਹਾਂ ਵੋਟਰਾਂ ਕੋਲ ਆਧਾਰ ਕਾਰਡ ਨਹੀਂ ਹੈ ਉਹ ਵੋਟ ਨਹੀਂ ਪਾ ਸਕਦੇ", "pa");
+    assert(transPa.supported === false && transPa.translationStatus === "UNSUPPORTED_LANGUAGE" && transPa.translationFailed === true, "Punjabi claim rejected fail-closed in English-only mode");
     // TEST 3: Web Article Scraping
     console.log("\n--- 3. Article Scraping Tests ---");
     const scraped = await scrapeArticleFromUrl("https://example.com/mock-eci-announcement");

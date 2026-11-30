@@ -13,7 +13,7 @@ SatyaVote AI enables citizens to submit election-related news links, text claims
 
 - **Citizen Privacy & API Authorization:** Strict server-side ownership and role isolation across `/api/submissions`, `/api/submissions/[id]`, `/api/submissions/[id]/image`, `/api/submitter/submissions`, `/api/pipeline/run`, `/api/reviewer/*`, and `/api/admin/*`. Unauthenticated callers only see sanitized `PUBLISHED` records; cross-citizen probing returns uniform non-leaking responses (`401`/`404`).
 - **Evidence Provenance Pipeline:** Search hits from ECI, PIB, Google Fact Check, and Tavily web search are verified by exact publisher hostname (blocking lookalikes like `eci-gov-in.example.com`, `eci.gov.in.attacker.example`, `fakepib.in`), fetched through the SSRF-pinned `safeFetch` layer, extracted via Cheerio, and hashed via SHA-256 over retrieved text. Unretrieved leads stay `DISCOVERED_UNRETRIEVED` (`NEUTRAL`).
-- **Verification Engine V2 & Deterministic Arbitration:** Atomic claim extraction (`claim-extraction.v2`) with zero 250-char fallback synthesis, live translation without mock fallbacks (preserving numbers/negation and routing failures to `requiresTranslationReview`), 8-concept evidence separation (`lib/evidence/assess.js`), Google Fact Check exact-claim scoring (`scoreFactCheckMatch`), syndicated wire copy clustering, image misattribution checks (`evaluateImageAttributionContext`), and authoritative deterministic scoring (`lib/scoring/score.js`) that never lets LLM speculation override missing/conflicting evidence.
+- **Verification Engine V2.1 & Deterministic Arbitration:** Atomic claim extraction (`claim-extraction.v2`) with zero 250-char fallback synthesis, English-only intake & normalization gate (failing closed on non-English inputs without hallucinated translation), proposition-level evidence assessment (`lib/evidence/assess.js`), 5-tier Google Fact Check exact-claim scoring (`scoreFactCheckMatch`), syndicated wire copy clustering, image misattribution checks (`evaluateImageAttributionContext`), and authoritative deterministic scoring (`lib/scoring/score.js`) that never lets LLM speculation override missing/conflicting evidence.
 - **Durable Background Job Queue:** Persistent PostgreSQL `PipelineJob` table (`PENDING` -> `RUNNING` -> `COMPLETED` | `FAILED` backoff retries -> `DEAD_LETTER`), idempotent stage tracking via `(submissionId, step, attempt)`, stale lease recovery, and authenticated worker endpoint `/api/pipeline/worker` (`CRON_SECRET` or `ADMIN`).
 - **Private Object Storage:** Binary image uploads (JPG/PNG/WEBP, 5 MB streamed limit, magic-byte & MIME verified) are stored in a **private** Supabase Storage bucket (`submission-images`) outside PostgreSQL and served solely through authenticated proxy `/api/submissions/[id]/image`.
 - **Distributed Rate Limiting & Auth Hardening:** Shared Supabase PostgreSQL `RateLimitBucket` rate limiter across serverless instances, `User.tokenVersion` session invalidation on role changes, fail-closed `AUTH_SECRET` (>= 32 chars) and `USE_MOCKS=false` runtime guards, and non-destructive seeding (`prisma/seed.js` refuses production).
@@ -26,7 +26,7 @@ SatyaVote AI enables citizens to submit election-related news links, text claims
 | Route | Access | Purpose |
 |---|---|---|
 | `/` | Public | Platform landing overview & navigation |
-| `/claims`, `/claims/[id]` | Public | Certified human-published election claims catalog & multilingual shareable reports |
+| `/claims`, `/claims/[id]` | Public | Certified human-published election claims catalog & shareable verification reports |
 | `/analytics` | Public | Live database metrics (concordance, review turnaround, topic/state breakdown, failure counts) |
 | `/methodology` | Public | Verification methodology, ethics notice, and platform limitations |
 | `/login`, `/register` | Public | Submitter sign-in / registration and Fact-Check Reviewer sign-in |
@@ -89,7 +89,7 @@ npm run test:phase4    # Perceptual hashing, EXIF GPS redaction, OCR
 npm run test:phase5    # Deterministic scoring & judgement aggregation
 npm run test:phase6    # Reviewer queue, evidence gates & concurrency conflict
 npm run test:phase7    # Semantic duplicate detection & jurisdiction guards
-npm run test:phase8    # Multilingual i18n & live analytics metrics
+npm run test:phase8    # English-only UI checks & live analytics metrics
 
 # Lint & Build verification
 npm run lint
@@ -100,8 +100,8 @@ Additional security/provenance suites included in `npm test`:
 - `tests/authorization-security.test.js` — endpoint RBAC, non-leaking cross-citizen isolation, pipeline retry restrictions, production fail-closed checks
 - `tests/evidence-provenance.test.js` — live retrieval SHA-256 hashing, lookalike rejection, unretrieved-snippet neutralization, ID validation & conservative score reconciliation
 - `tests/pipeline-storage-ssrf.test.js` — DNS rebinding/redirect-loop SSRF, private object storage upload/read/cleanup, PostgreSQL rate limiter, durable job backoff & `DEAD_LETTER`
-- `tests/verification-v2.test.js` (`npm run test:v2`) — V2 claim quality gates, translation failure & fidelity checks, semantic relevance vs entailment, Google FactCheck exact matching, syndication collapse, partisan blocking, image misattribution separation, and empty-extraction `IN_REVIEW` fallback
-- `scripts/evaluate-benchmark.js` — 35-claim offline deterministic confusion matrix & precision/recall/F1 benchmark
+- `tests/verification-v2.test.js` (`npm run test:v2`) — V2.1 claim quality gates, English-only fail-closed checks, proposition entailment, 5-tier Google FactCheck exact matching, syndication collapse, worker lease fencing, image misattribution separation, and empty-extraction `IN_REVIEW` fallback
+- `scripts/evaluate-benchmark.js` — 220-claim offline deterministic confusion matrix & precision/recall/F1 benchmark
 - `scripts/smoke-live-providers.js` — live provider smoke test (`USE_MOCKS=false` against Gemini, Fact Check, Tavily, and SSRF-pinned retrieval)
 
 ---

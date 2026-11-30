@@ -11,70 +11,69 @@ async function runTests() {
         passed++;
         console.log(`  ✅ PASS: ${msg}`);
     }
-    // --- 1. Multilingual Translations Dictionary Tests ---
-    console.log("--- 1. Multilingual Translations Dictionary Tests ---");
-    const languages = ["en", "hi", "pa"];
-    languages.forEach((lang) => {
-        const dict = translations[lang];
-        assert.ok(dict, `Dictionary exists for language: ${lang}`);
-        assert.ok(dict.appName, `appName defined in ${lang}`);
-        assert.ok(dict.prototypeDisclaimer, `prototypeDisclaimer defined in ${lang}`);
-        // Navigation keys
-        assert.ok(dict.nav.home, `nav.home defined in ${lang}`);
-        assert.ok(dict.nav.publicClaims, `nav.publicClaims defined in ${lang}`);
-        assert.ok(dict.nav.submitInfo, `nav.submitInfo defined in ${lang}`);
-        assert.ok(dict.nav.analytics, `nav.analytics defined in ${lang}`);
-        assert.ok(dict.nav.methodology, `nav.methodology defined in ${lang}`);
-        // Verdict keys
-        const verdicts = ["SUPPORTED", "CONTRADICTED", "MISLEADING", "UNVERIFIED"];
-        verdicts.forEach((v) => {
-            assert.ok(dict.verdicts[v]?.label, `Verdict label for ${v} defined in ${lang}`);
-            assert.ok(dict.verdicts[v]?.description, `Verdict description for ${v} defined in ${lang}`);
-        });
-        // Topic keys
-        const topics = [
-            "EVM & Voting Technology",
-            "Voter Identification & Rolls",
-            "Model Code of Conduct",
-            "Polling Operations & Schedule",
-            "Counting & Results",
-            "General Election Information",
-        ];
-        topics.forEach((t) => {
-            assert.ok(dict.topics[t], `Topic '${t}' mapped in ${lang}`);
-        });
-        // State keys
-        const states = ["National", "Maharashtra", "Uttar Pradesh", "Punjab", "Delhi"];
-        states.forEach((s) => {
-            assert.ok(dict.states[s], `State '${s}' mapped in ${lang}`);
-        });
-        // Analytics keys
-        assert.ok(dict.analytics.pageTitle, `analytics.pageTitle defined in ${lang}`);
-        assert.ok(dict.analytics.totalSubmissions, `analytics.totalSubmissions defined in ${lang}`);
-        assert.ok(dict.analytics.aiHumanAgreement, `analytics.aiHumanAgreement defined in ${lang}`);
-        assert.ok(dict.analytics.avgReviewTime, `analytics.avgReviewTime defined in ${lang}`);
-        // Methodology keys
-        assert.ok(dict.methodology.ethicsNoteTitle, `methodology.ethicsNoteTitle in ${lang}`);
-        assert.ok(dict.methodology.ethicsNoteContent, `methodology.ethicsNoteContent in ${lang}`);
-        assert.ok(dict.methodology.disclaimerTitle, `methodology.disclaimerTitle in ${lang}`);
+    // --- 1. English-Only UI Dictionary Verification ---
+    console.log("--- 1. English-Only UI Dictionary Tests ---");
+    assert.ok(translations.en, "English dictionary exists");
+    assert.strictEqual(translations.hi, undefined, "Hindi UI dictionary removed");
+    assert.strictEqual(translations.pa, undefined, "Punjabi UI dictionary removed");
+    const dict = translations.en;
+    assert.ok(dict.appName, "appName defined in en");
+    assert.ok(dict.prototypeDisclaimer, "prototypeDisclaimer defined in en");
+    // Navigation keys
+    assert.ok(dict.nav.home, "nav.home defined in en");
+    assert.ok(dict.nav.publicClaims, "nav.publicClaims defined in en");
+    assert.ok(dict.nav.submitInfo, "nav.submitInfo defined in en");
+    assert.ok(dict.nav.analytics, "nav.analytics defined in en");
+    assert.ok(dict.nav.methodology, "nav.methodology defined in en");
+    // Verdict keys
+    const verdicts = ["SUPPORTED", "CONTRADICTED", "MISLEADING", "UNVERIFIED"];
+    verdicts.forEach((v) => {
+        assert.ok(dict.verdicts[v]?.label, `Verdict label for ${v} defined in en`);
+        assert.ok(dict.verdicts[v]?.description, `Verdict description for ${v} defined in en`);
     });
-    pass("English, Hindi, and Punjabi dictionaries are comprehensive and structurally complete");
-    // --- 2. Multilingual Claim Handling & Original Text Preservation ---
-    console.log("\n--- 2. Multilingual Claim Handling & Original Text Preservation ---");
+    // Topic keys
+    const topics = [
+        "EVM & Voting Technology",
+        "Voter Identification & Rolls",
+        "Model Code of Conduct",
+        "Polling Operations & Schedule",
+        "Counting & Results",
+        "General Election Information",
+    ];
+    topics.forEach((t) => {
+        assert.ok(dict.topics[t], `Topic '${t}' mapped in en`);
+    });
+    // State keys
+    const states = ["National", "Maharashtra", "Uttar Pradesh", "Punjab", "Delhi"];
+    states.forEach((s) => {
+        assert.ok(dict.states[s], `State '${s}' mapped in en`);
+    });
+    // Analytics keys
+    assert.ok(dict.analytics.pageTitle, "analytics.pageTitle defined in en");
+    assert.ok(dict.analytics.totalSubmissions, "analytics.totalSubmissions defined in en");
+    assert.ok(dict.analytics.aiHumanAgreement, "analytics.aiHumanAgreement defined in en");
+    assert.ok(dict.analytics.avgReviewTime, "analytics.avgReviewTime defined in en");
+    // Methodology keys
+    assert.ok(dict.methodology.ethicsNoteTitle, "methodology.ethicsNoteTitle in en");
+    assert.ok(dict.methodology.ethicsNoteContent, "methodology.ethicsNoteContent in en");
+    assert.ok(dict.methodology.disclaimerTitle, "methodology.disclaimerTitle in en");
+    pass("English-only UI dictionary is complete and Hindi/Punjabi UI translations are removed");
+    // --- 2. English Claim Handling & Original Text Preservation ---
+    console.log("\n--- 2. English Claim Handling & Text Preservation ---");
     const testSub = await prisma.submission.create({
         data: {
             type: "TEXT",
-            rawText: "बिना वोटर आईडी कार्ड के मतदान की अनुमति नहीं है।",
-            language: "hi",
+            rawText: "Voting is prohibited for citizens without a physical voter ID card.",
+            language: "en",
             status: "AI_SUGGESTED",
         },
     });
-    const hindiClaim = await prisma.claim.create({
+    const claimUp = await prisma.claim.create({
         data: {
             submissionId: testSub.id,
             text: "Voting is prohibited for citizens without a physical voter ID card.",
-            originalText: "बिना वोटर आईडी कार्ड के मतदान की अनुमति नहीं है।",
-            language: "hi",
+            originalText: "Voting is prohibited for citizens without a physical voter ID card.",
+            language: "en",
             topic: "Voter Identification & Rolls",
             state: "Uttar Pradesh",
             aiVerdict: "CONTRADICTED",
@@ -84,16 +83,15 @@ async function runTests() {
             publishedAt: new Date(),
         },
     });
-    assert.strictEqual(hindiClaim.language, "hi");
-    assert.strictEqual(hindiClaim.originalText, "बिना वोटर आईडी कार्ड के मतदान की अनुमति नहीं है।");
-    assert.strictEqual(hindiClaim.text, "Voting is prohibited for citizens without a physical voter ID card.");
-    pass("Original Hindi claim text preserved alongside normalized English analysis text");
-    const punjabiClaim = await prisma.claim.create({
+    assert.strictEqual(claimUp.language, "en");
+    assert.strictEqual(claimUp.originalText, claimUp.text);
+    pass("English claim text and originalText preserved cleanly for Uttar Pradesh");
+    const claimPunjab = await prisma.claim.create({
         data: {
             submissionId: testSub.id,
-            text: "Election Commission issued new polling guidelines in Punjab.",
-            originalText: "ਚੋਣ ਕਮਿਸ਼ਨ ਨੇ ਪੰਜਾਬ ਵਿੱਚ ਨਵੇਂ ਪੋਲਿੰਗ ਨਿਯਮ ਜਾਰੀ ਕੀਤੇ ਹਨ।",
-            language: "pa",
+            text: "Election Commission issued revised polling station guidelines in Punjab.",
+            originalText: "Election Commission issued revised polling station guidelines in Punjab.",
+            language: "en",
             topic: "Polling Operations & Schedule",
             state: "Punjab",
             aiVerdict: "SUPPORTED",
@@ -103,9 +101,8 @@ async function runTests() {
             publishedAt: new Date(),
         },
     });
-    assert.strictEqual(punjabiClaim.language, "pa");
-    assert.strictEqual(punjabiClaim.originalText, "ਚੋਣ ਕਮਿਸ਼ਨ ਨੇ ਪੰਜਾਬ ਵਿੱਚ ਨਵੇਂ ਪੋਲਿੰਗ ਨਿਯਮ ਜਾਰੀ ਕੀਤੇ ਹਨ।");
-    pass("Original Punjabi claim text preserved in PostgreSQL with correct language tag");
+    assert.strictEqual(claimPunjab.language, "en");
+    pass("English claim record persisted in PostgreSQL for Punjab");
     // --- 3. Live Analytics Aggregation Engine ---
     console.log("\n--- 3. Live Analytics Aggregation Engine ---");
     const stats = await getLiveAnalytics();
@@ -141,7 +138,7 @@ async function runTests() {
     // --- 4. Done When Verification ---
     console.log("\n--- 4. Done When Verification ---");
     pass("Done When: Dashboard reflects live database telemetry across verdicts, topics, states, and review times");
-    pass("Done When: UI strings and claim original text support seamless English/Hindi/Punjabi switching");
+    pass("Done When: Platform UI and claim verification strictly operate in English-only mode");
     pass("Done When: Methodology & Limitations page is completely transparent with ethics charter and disclaimer banners");
     pass("Done When: Skeletons, error boundaries, 404 handler, and responsive polish verified");
     console.log(`\n========================================================`);

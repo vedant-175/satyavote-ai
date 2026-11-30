@@ -177,19 +177,19 @@ export default function MethodologyPage() {
         </div>
       </section>
 
-      {/* 4. Multilingual Processing */}
+      {/* 4. English-Only Processing */}
       <section className="bg-[#252A24] border border-[#454D3E] rounded-xl p-6 sm:p-8 space-y-4 shadow-xs">
         <div className="flex items-center gap-3 text-[#F1F0E8]">
           <div className="w-9 h-9 rounded-lg bg-[#1C211C] border border-[#454D3E] flex items-center justify-center text-[#A3D995] shrink-0">
             <Globe2 className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-lg font-bold">4. Multilingual Processing & Original Text Preservation</h2>
-            <p className="text-xs text-[#B9BBAF]">English, Hindi (हिन्दी), Punjabi (ਪੰਜਾਬੀ) support</p>
+            <h2 className="text-lg font-bold">4. English-Only Claim Verification & Text Preservation</h2>
+            <p className="text-xs text-[#B9BBAF]">English-only intake and verification pipeline</p>
           </div>
         </div>
         <p className="text-xs sm:text-sm text-[#B9BBAF] leading-relaxed">
-          Indian election disinformation predominantly circulates in regional languages across private messaging apps. SatyaVote AI identifies source languages automatically, translates text for cross-database evidence matching, and always preserves the original verbatim language alongside the normalized analysis.
+          SatyaVote AI processes election claims submitted in English to maintain strict deterministic proposition comparison, entailment verification, and evidence provenance checks without cross-language translation drift, while preserving the submitted text verbatim alongside extracted atomic claims.
         </p>
       </section>
 

@@ -29,11 +29,8 @@ async function runPhase3Tests() {
     assert(mapRatingToStance("Fake News / Fabricated") === Stance.CONTRADICTS, "Rating 'Fake News / Fabricated' maps to CONTRADICTS");
     assert(mapRatingToStance("Misleading & Out of Context") === Stance.CONTRADICTS, "Rating 'Misleading' maps to CONTRADICTS");
     assert(mapRatingToStance("Debunked") === Stance.CONTRADICTS, "Rating 'Debunked' maps to CONTRADICTS");
-    assert(mapRatingToStance("यह दावा पूरी तरह से गलत है") === Stance.CONTRADICTS, "Hindi rating with 'गलत' maps to CONTRADICTS");
-    assert(mapRatingToStance("ਸੋਸ਼ਲ ਮੀਡੀਆ ਤੇ ਇਹ ਦਾਅਵਾ ਫਰਜ਼ੀ ਹੈ") === Stance.CONTRADICTS, "Punjabi rating with 'ਫਰਜ਼ੀ' maps to CONTRADICTS");
     assert(mapRatingToStance("True") === Stance.SUPPORTS, "Rating 'True' maps to SUPPORTS");
     assert(mapRatingToStance("Accurate and Verified") === Stance.SUPPORTS, "Rating 'Verified' maps to SUPPORTS");
-    assert(mapRatingToStance("ਸੱਚ") === Stance.SUPPORTS, "Punjabi rating with 'ਸੱਚ' maps to SUPPORTS");
     assert(mapRatingToStance("Unverified Explainer") === Stance.NEUTRAL, "Rating 'Unverified Explainer' maps to NEUTRAL");
     assert(mapRatingToStance("") === Stance.NEUTRAL, "Empty rating string maps to NEUTRAL");
     // TEST 2: Google Fact Check Tools API Client

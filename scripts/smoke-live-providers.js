@@ -55,18 +55,18 @@ async function runLiveSmokeTests() {
   let uploadedStorageKey = null;
 
   try {
-    // 1. Live Hindi Translation (preserves numbers & negation)
-    const hiClaim = "चुनाव आयोग ने घोषणा की है कि बिना वोटर आईडी के भी 12 वैकल्पिक दस्तावेजों से वोट डाला जा सकता है।";
-    const trans = await normalizeToEnglish(hiClaim, "hi", { forceLive: true });
-    console.log("[1] Live Translation Status:", trans.translationStatus, "| Translated:", trans.translated);
-    summary.translation = trans.translated ? `PASS (${trans.translationStatus})` : `DEGRADED (${trans.translationStatus})`;
+    // 1. English-only Normalization Check
+    const enClaim = "The Election Commission announced that citizens can also cast votes using 12 alternative photo identity documents without a physical voter ID.";
+    const trans = await normalizeToEnglish(enClaim, "en");
+    console.log("[1] English Normalization Status:", trans.translationStatus, "| Supported:", trans.supported);
+    summary.translation = trans.supported && trans.translationStatus === "NOT_NEEDED" ? `PASS (${trans.translationStatus})` : `DEGRADED (${trans.translationStatus})`;
 
     // 2. Live Gemini Atomic Claim Extraction
     const extractionPrompt = buildClaimExtractionPrompt({
       rawText: trans.englishText,
-      originalText: hiClaim,
-      originalLanguage: "hi",
-      language: "hi",
+      originalText: enClaim,
+      originalLanguage: "en",
+      language: "en",
     });
     const ext = await generateStructuredCompletion({
       prompt: extractionPrompt,
@@ -75,9 +75,9 @@ async function runLiveSmokeTests() {
       promptVersion: "claim-extraction.v2",
     });
     const quality = validateAndAssessExtractionQuality(ext.data, {
-      language: "hi",
-      originalText: hiClaim,
-      originalLanguage: "hi",
+      language: "en",
+      originalText: enClaim,
+      originalLanguage: "en",
     });
     console.log(`[2] Live Extraction: valid=${quality.isValid}, claims=${quality.claims.length}`);
     summary.claimExtraction = quality.isValid && quality.claims.length > 0 ? `PASS (${quality.claims.length} claim(s))` : "WARN (0 claims)";
@@ -144,9 +144,9 @@ async function runLiveSmokeTests() {
     const assessed = assessEvidenceSetForClaim({ text: sampleClaim, entities: ["ECI", "Voter ID"] }, allEv);
     const judgePrompt = buildClaimJudgementPrompt({
       claimText: sampleClaim,
-      originalText: hiClaim,
+      originalText: enClaim,
       checkable: true,
-      language: "hi",
+      language: "en",
       evidence: assessed,
       imageFlags: [],
     });

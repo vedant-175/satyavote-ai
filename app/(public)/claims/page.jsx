@@ -24,7 +24,6 @@ export default function PublicClaimsPage() {
   const [verdict, setVerdict] = useState("ALL");
   const [topic, setTopic] = useState("ALL");
   const [state, setState] = useState("ALL");
-  const [language, setLanguage] = useState("ALL");
   const [sort, setSort] = useState("recency");
   const [copiedId, setCopiedId] = useState(null);
   const [currentUser, setCurrentUser] = useState(null);
@@ -57,7 +56,6 @@ export default function PublicClaimsPage() {
       if (verdict !== "ALL") params.set("verdict", verdict);
       if (topic !== "ALL") params.set("topic", topic);
       if (state !== "ALL") params.set("state", state);
-      if (language !== "ALL") params.set("language", language);
 
       const res = await fetch(`/api/claims?${params.toString()}`);
       if (res.ok) {
@@ -74,7 +72,7 @@ export default function PublicClaimsPage() {
   useEffect(() => {
     fetchClaims();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [verdict, topic, state, language, sort]);
+  }, [verdict, topic, state, sort]);
 
   const handleCopyLink = (claimId) => {
     const url = `${window.location.origin}/claims/${claimId}`;
@@ -174,7 +172,7 @@ export default function PublicClaimsPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs pt-1">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-1">
           <div>
             <label className="text-[11px] text-[#B9BBAF] block mb-1 font-medium">{t.common.filter} Verdict:</label>
             <select
@@ -225,20 +223,6 @@ export default function PublicClaimsPage() {
               <option value="Karnataka" className="bg-[#1C211C] text-[#F1F0E8]">{t.states["Karnataka"] || "Karnataka"}</option>
               <option value="Tamil Nadu" className="bg-[#1C211C] text-[#F1F0E8]">{t.states["Tamil Nadu"] || "Tamil Nadu"}</option>
               <option value="Rajasthan" className="bg-[#1C211C] text-[#F1F0E8]">{t.states["Rajasthan"] || "Rajasthan"}</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="text-[11px] text-[#B9BBAF] block mb-1 font-medium">Language:</label>
-            <select
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
-              className="w-full bg-[#1C211C] border border-[#454D3E] rounded-lg p-2 text-[#F1F0E8] focus:outline-none focus:border-[#788766]"
-            >
-              <option value="ALL" className="bg-[#1C211C] text-[#F1F0E8]">All Languages</option>
-              <option value="en" className="bg-[#1C211C] text-[#F1F0E8]">English (EN)</option>
-              <option value="hi" className="bg-[#1C211C] text-[#F1F0E8]">हिन्दी (Hindi)</option>
-              <option value="pa" className="bg-[#1C211C] text-[#F1F0E8]">ਪੰਜਾਬੀ (Punjabi)</option>
             </select>
           </div>
         </div>

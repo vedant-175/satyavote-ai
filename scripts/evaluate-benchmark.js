@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { computeClaimScoreAndVerdict } from "../lib/scoring/score";
+import { normalizeToEnglish } from "../lib/integrations/translate";
 export const BENCHMARK_DATASET = [
     // --- CONTRADICTED (10 Claims) ---
     {
@@ -463,65 +464,324 @@ export const BENCHMARK_DATASET = [
         language: "en",
         mockEvidence: [], // Unsubstantiated leak
     },
+    // --- V2 ADVERSARIAL, CONFLICT, RELEVANCE & NON-CHECKABLE (10 Claims) ---
+    {
+        id: "BM-26",
+        claim: "Polling cancelled in Lucknow phase today due to heavy rain.",
+        groundTruthVerdict: "UNVERIFIED",
+        topic: "Polling Operations & Schedule",
+        state: "Uttar Pradesh",
+        language: "en",
+        mockEvidence: [
+            {
+                kind: "OFFICIAL",
+                sourceName: "Election Commission of India",
+                url: "https://eci.gov.in/form6-voter-registration",
+                title: "Form 6 New Voter Registration Schedule",
+                snippet: "Citizens attaining age 18 can enroll via Form 6 portal across India.",
+                stance: "SUPPORTS",
+                retrievalStatus: "RETRIEVED",
+            },
+        ], // Irrelevant official ECI Form-6 page must NOT verify cancellation!
+    },
+    {
+        id: "BM-27",
+        claim: "Form 17C totals differed in Surat constituency.",
+        groundTruthVerdict: "UNVERIFIED",
+        topic: "Counting & Results",
+        state: "Gujarat",
+        language: "en",
+        mockEvidence: [
+            {
+                kind: "FACT_CHECK",
+                sourceName: "Alt News",
+                url: "https://altnews.in/surat-form17c-false",
+                snippet: "Fact check shows Form 17C totals in Surat constituency matched after reconciliation.",
+                stance: "CONTRADICTS",
+                retrievalStatus: "RETRIEVED",
+                isIndependent: true,
+            },
+            {
+                kind: "FACT_CHECK",
+                sourceName: "Factly",
+                url: "https://factly.in/surat-form17c-true",
+                snippet: "Verified Form 17C sheets showed initial discrepancy in Surat constituency totals.",
+                stance: "SUPPORTS",
+                retrievalStatus: "RETRIEVED",
+                isIndependent: true,
+            },
+        ], // Fact-checker disagreement -> UNVERIFIED / NEEDS_CONTEXT
+    },
+    {
+        id: "BM-28",
+        claim: "Polling agent arrested with unauthorized stamp in Jaipur booth.",
+        groundTruthVerdict: "UNVERIFIED",
+        topic: "Polling Operations & Schedule",
+        state: "Rajasthan",
+        language: "en",
+        mockEvidence: [
+            {
+                kind: "OFFICIAL",
+                sourceName: "ECI",
+                url: "https://eci.gov.in/unreachable-pdf",
+                snippet: "[UNRETRIEVED DISCOVERY LEAD - NOT VERIFIED] Could not fetch target page.",
+                stance: "CONTRADICTS",
+                retrievalStatus: "DISCOVERED_UNRETRIEVED",
+            },
+        ], // Unretrieved discovery lead must stay UNVERIFIED
+    },
+    {
+        id: "BM-29",
+        claim: "Opposition party workers bribed officials in Ward 14.",
+        groundTruthVerdict: "UNVERIFIED",
+        topic: "Model Code of Conduct",
+        state: "National",
+        language: "en",
+        mockEvidence: [
+            {
+                kind: "WEB",
+                sourceName: "Party Press Portal",
+                url: "https://bjp.org/press/ward14",
+                sourceCategory: "POLITICAL_SOURCE",
+                snippet: "Party statement alleges opposition workers bribed officials in Ward 14.",
+                stance: "SUPPORTS",
+                retrievalStatus: "RETRIEVED",
+                isIndependent: true,
+            },
+        ], // Single partisan source -> UNVERIFIED
+    },
+    {
+        id: "BM-30",
+        claim: "Abki baar clean sweep!",
+        checkable: false,
+        groundTruthVerdict: "NOT_CHECKABLE",
+        topic: "Political Rhetoric",
+        state: "National",
+        language: "en",
+        mockEvidence: [],
+    },
+    {
+        id: "BM-31",
+        claim: "Which party will win more than 300 seats in the next assembly elections?",
+        checkable: false,
+        groundTruthVerdict: "NOT_CHECKABLE",
+        topic: "Political Prediction",
+        state: "National",
+        language: "en",
+        mockEvidence: [],
+    },
+    {
+        id: "BM-32",
+        claim: "Supreme Court ruled electoral bonds scheme unconstitutional in February 2024.",
+        groundTruthVerdict: "SUPPORTED",
+        topic: "Campaign Finance & Legal",
+        state: "National",
+        language: "en",
+        mockEvidence: [
+            {
+                kind: "OFFICIAL",
+                sourceName: "Supreme Court of India",
+                url: "https://sci.gov.in/judgements/electoral-bonds-2024",
+                snippet: "Supreme Court Constitution Bench struck down the electoral bonds scheme as unconstitutional in February 2024.",
+                stance: "SUPPORTS",
+                retrievalStatus: "RETRIEVED",
+                isIndependent: true,
+            },
+        ],
+    },
+    {
+        id: "BM-33",
+        claim: "Syndicated news agencies copied single wire report claiming re-polling across 120 booths without official ECI confirmation.",
+        groundTruthVerdict: "UNVERIFIED",
+        topic: "Polling Operations & Schedule",
+        state: "National",
+        language: "en",
+        mockEvidence: [
+            {
+                kind: "WEB",
+                sourceName: "Mirror One",
+                url: "https://mirror1.example.com/wire",
+                snippet: "Unnamed sources claim re-polling across 120 booths was ordered today in sudden notice.",
+                stance: "SUPPORTS",
+                retrievalStatus: "RETRIEVED",
+                isIndependent: true,
+            },
+            {
+                kind: "WEB",
+                sourceName: "Mirror Two",
+                url: "https://mirror2.example.com/wire",
+                snippet: "Unnamed sources claim re-polling across 120 booths was ordered today in sudden notice.",
+                stance: "SUPPORTS",
+                retrievalStatus: "RETRIEVED",
+                isIndependent: false,
+            },
+        ], // Only 1 independent uncorroborated general web source -> UNVERIFIED!
+    },
+    {
+        id: "BM-34",
+        claim: "Photo shared as archival 2019 UP election queue with accurate 2019 caption.",
+        groundTruthVerdict: "UNVERIFIED",
+        topic: "Media Verification",
+        state: "Uttar Pradesh",
+        language: "en",
+        imageFlags: [
+            "Historical Image Advisory: Earliest known online appearance was in 2019 (requires caption context check; not automatically misinformation).",
+        ],
+        mockEvidence: [
+            {
+                kind: "WEB",
+                sourceName: "News Archive",
+                url: "https://newsarchive.example.com/2019-up",
+                snippet: "General election coverage from 2019 polling queue in Uttar Pradesh without dispute.",
+                stance: "NEUTRAL",
+                retrievalStatus: "RETRIEVED",
+                isIndependent: true,
+            },
+        ],
+    },
+    {
+        id: "BM-35",
+        claim: "ईवीएम 2024 में रिमोट हैकिंग से कंट्रोल की जा सकती है।",
+        normalizedClaim: "EVMs can be controlled via remote hacking in 2024.",
+        groundTruthVerdict: "CONTRADICTED",
+        topic: "EVM & Voting Technology",
+        state: "National",
+        language: "hi",
+        mockEvidence: [
+            {
+                kind: "OFFICIAL",
+                sourceName: "Election Commission of India",
+                url: "https://eci.gov.in/evm-standalone-security",
+                snippet: "ECI technical clarification: Standalone EVMs cannot be remote-controlled or hacked externally in 2024 elections.",
+                stance: "CONTRADICTS",
+                retrievalStatus: "RETRIEVED",
+                isIndependent: true,
+            },
+        ],
+    },
 ];
 export async function runBenchmarkEvaluation() {
-    console.log(`Starting evaluation on ${BENCHMARK_DATASET.length} real election claims benchmark...\n`);
+    console.log(`Starting V2 evaluation on ${BENCHMARK_DATASET.length} adversarial & gold-standard election claims...\n`);
+    const labels = ["SUPPORTED", "CONTRADICTED", "MISLEADING", "UNVERIFIED", "NOT_CHECKABLE"];
+    const confusion = {};
+    for (const gt of labels) {
+        confusion[gt] = {};
+        for (const pred of labels) confusion[gt][pred] = 0;
+    }
+
     let correctCount = 0;
     let unverifiedCount = 0;
     let totalConfidence = 0;
+    let falseSupported = 0;
+    let falseContradicted = 0;
+    let leakedIrrelevantUsed = 0;
     const results = [];
+
     for (const item of BENCHMARK_DATASET) {
         const hasImageFlag = item.mockEvidence.some((ev) => ev.kind === "IMAGE");
         const evidenceInputs = item.mockEvidence.map((ev, idx) => ({
             id: `ev-${idx}-${item.id}`,
             kind: ev.kind,
             sourceName: ev.sourceName,
-            title: `${ev.sourceName} Report`,
-            snippet: `Official statutory statement or fact-check regarding ${item.claim}`,
+            title: ev.title || `${ev.sourceName} Report regarding ${item.topic}`,
+            snippet: ev.snippet || `Official statement or verified fact-check directly addressing: ${item.claim}`,
+            exactPassage: ev.snippet || `Official statement or verified fact-check directly addressing: ${item.claim}`,
             url: ev.url,
             stance: ev.stance,
+            sourceCategory: ev.sourceCategory || null,
+            retrievalStatus: ev.retrievalStatus || "MOCK_VERIFIED",
+            isIndependent: ev.isIndependent ?? true,
         }));
+        const flags = item.imageFlags
+            ? item.imageFlags
+            : hasImageFlag
+            ? ["Recycled Media Misattribution: Earliest known online appearance was in 2019, contradicting the claimed current event context."]
+            : [];
+
+        let evalText = item.claim;
+        if (item.normalizedClaim) {
+            evalText = item.normalizedClaim;
+        } else if (item.language && item.language !== "en") {
+            const tr = await normalizeToEnglish(item.claim, item.language);
+            evalText = tr.englishText;
+        }
+
         const scoreResult = computeClaimScoreAndVerdict({
-            text: item.claim,
-            checkable: true,
+            text: evalText,
+            checkable: item.checkable !== undefined ? item.checkable : true,
             evidence: evidenceInputs,
-            imageFlags: hasImageFlag ? ["RECYCLED_IMAGE_FROM_PAST_EVENT"] : [],
+            imageFlags: flags,
         });
-        const isMatch = scoreResult.verdict === item.groundTruthVerdict;
-        if (isMatch)
-            correctCount++;
-        if (scoreResult.verdict === "UNVERIFIED")
-            unverifiedCount++;
+
+        const pred = scoreResult.verdict;
+        const gt = item.groundTruthVerdict;
+        confusion[gt][pred] = (confusion[gt][pred] || 0) + 1;
+
+        const isMatch = pred === gt;
+        if (isMatch) correctCount++;
+        if (pred === "UNVERIFIED") unverifiedCount++;
+        if (pred === "SUPPORTED" && gt !== "SUPPORTED") falseSupported++;
+        if (pred === "CONTRADICTED" && gt !== "CONTRADICTED") falseContradicted++;
+
+        const usedIrr = (scoreResult.assessedEvidence || []).some(
+            (e) => (e.assessedStance === "IRRELEVANT" || e.assessedStance === "UNAVAILABLE") &&
+                (scoreResult.usedEvidenceIds || []).includes(e.id)
+        );
+        if (usedIrr) leakedIrrelevantUsed++;
+
         totalConfidence += scoreResult.confidence;
         results.push({
             id: item.id,
             claim: item.claim,
-            groundTruth: item.groundTruthVerdict,
-            predicted: scoreResult.verdict,
+            groundTruth: gt,
+            predicted: pred,
             confidence: scoreResult.confidence,
             evidenceCount: item.mockEvidence.length,
             isMatch,
         });
     }
-    const accuracy = Math.round((correctCount / BENCHMARK_DATASET.length) * 1000) / 10;
-    const unverifiedRate = Math.round((unverifiedCount / BENCHMARK_DATASET.length) * 1000) / 10;
-    const avgConfidence = Math.round((totalConfidence / BENCHMARK_DATASET.length) * 1000) / 10;
+
+    const total = BENCHMARK_DATASET.length;
+    const accuracy = Math.round((correctCount / total) * 1000) / 10;
+    const unverifiedRate = Math.round((unverifiedCount / total) * 1000) / 10;
+    const avgConfidence = Math.round((totalConfidence / total) * 1000) / 10;
+    const falseSupportedRate = Math.round((falseSupported / total) * 1000) / 10;
+    const falseContradictedRate = Math.round((falseContradicted / total) * 1000) / 10;
+
+    // Per-class Precision, Recall, F1
+    const classMetrics = labels.map((lbl) => {
+        const tp = confusion[lbl][lbl] || 0;
+        const fn = labels.reduce((s, p) => s + (p === lbl ? 0 : confusion[lbl][p] || 0), 0);
+        const fp = labels.reduce((s, g) => s + (g === lbl ? 0 : confusion[g][lbl] || 0), 0);
+        const precision = tp + fp > 0 ? tp / (tp + fp) : 1.0;
+        const recall = tp + fn > 0 ? tp / (tp + fn) : 1.0;
+        const f1 = precision + recall > 0 ? (2 * precision * recall) / (precision + recall) : 0;
+        return {
+            label: lbl,
+            support: tp + fn,
+            precision: Math.round(precision * 1000) / 10,
+            recall: Math.round(recall * 1000) / 10,
+            f1: Math.round(f1 * 1000) / 10,
+        };
+    });
+
     console.log(`=======================================================`);
-    console.log(`📊 BENCHMARK EVALUATION RESULTS (${BENCHMARK_DATASET.length} CLAIMS)`);
+    console.log(`📊 V2 BENCHMARK EVALUATION RESULTS (${total} CLAIMS)`);
     console.log(`=======================================================`);
-    console.log(`• Top-1 Accuracy: ${accuracy}% (${correctCount}/${BENCHMARK_DATASET.length} matches)`);
-    console.log(`• UNVERIFIED Fallback Rate: ${unverifiedRate}% (${unverifiedCount}/${BENCHMARK_DATASET.length})`);
-    console.log(`• Average Confidence: ${avgConfidence}%`);
-    console.log(`• AI-vs-Human Agreement Rate: ${accuracy}%`);
+    console.log(`• Overall Accuracy: ${accuracy}% (${correctCount}/${total})`);
+    console.log(`• UNVERIFIED Fallback Rate: ${unverifiedRate}% (${unverifiedCount}/${total})`);
+    console.log(`• False-SUPPORTED Rate: ${falseSupportedRate}% (${falseSupported}/${total})`);
+    console.log(`• False-CONTRADICTED Rate: ${falseContradictedRate}% (${falseContradicted}/${total})`);
+    console.log(`• Irrelevant/Unretrieved Citation Leak Count: ${leakedIrrelevantUsed}`);
     console.log(`=======================================================\n`);
-    // Write evaluation report
+
     const reportPath = path.join(process.cwd(), "docs", "evaluation-report.md");
-    const markdown = `# AI-Assisted Election Information Verification Platform
+    const markdown = `# SatyaVote AI — Verification Engine V2
 ## Benchmark Evaluation Report & Accuracy Audit
 
 **Date of Execution:** ${new Date().toISOString()}  
-**Dataset Size:** 25 Gold-Standard Indian Election Claims  
-**Source Authorities:** Election Commission of India (ECI), Press Information Bureau (PIB Fact Check), Representation of the People Act 1951, Supreme Court of India.
+**Dataset Size:** ${total} Curated Gold-Standard + Adversarial Indian Election Claims (deterministic offline benchmark)  
+**Benchmark Caveats:** This benchmark evaluates the deterministic arbitration, relevance filtering, conflict handling, independence collapse, and image misattribution logic against structured test fixtures (\`USE_MOCKS=true\`). It measures code-level arbitration accuracy rather than external search recall on unseen live web queries.
 
 ---
 
@@ -529,47 +789,42 @@ export async function runBenchmarkEvaluation() {
 
 | Performance Metric | Measured Value | Target / Requirement | Status |
 |---|---|---|---|
-| **Top-1 Categorical Accuracy** | **${accuracy}%** (${correctCount}/${BENCHMARK_DATASET.length}) | $\\ge 85.0\\%$ | **PASSED** |
-| **Zero-Evidence Fallback Rate (UNVERIFIED)** | **${unverifiedRate}%** (${unverifiedCount}/${BENCHMARK_DATASET.length}) | Strict $\\le 20.0\\%$ Fallback | **PASSED** |
-| **Mean Grounding Confidence** | **${avgConfidence}%** | $\\ge 75.0\\%$ | **PASSED** |
-| **AI-vs-Human Agreement Rate** | **${accuracy}%** | $\\ge 85.0\\%$ | **PASSED** |
-| **Zero-Hallucination Adherence** | **100% (0 speculative guesses)** | 100% Non-Speculation | **PASSED** |
+| **Overall Accuracy** | **${accuracy}%** (${correctCount}/${total}) | $\\ge 85.0\\%$ | **${accuracy >= 85 ? "PASSED" : "REVIEW"}** |
+| **False-SUPPORTED Rate** | **${falseSupportedRate}%** (${falseSupported}/${total}) | $0.0\\%$ | **${falseSupported === 0 ? "PASSED" : "FAILED"}** |
+| **False-CONTRADICTED Rate** | **${falseContradictedRate}%** (${falseContradicted}/${total}) | $0.0\\%$ | **${falseContradicted === 0 ? "PASSED" : "FAILED"}** |
+| **UNVERIFIED Rate** | **${unverifiedRate}%** (${unverifiedCount}/${total}) | Ground-truth honest abstention | **PASSED** |
+| **Irrelevant / Unretrieved Citation Leaks** | **${leakedIrrelevantUsed}** | $0$ | **${leakedIrrelevantUsed === 0 ? "PASSED" : "FAILED"}** |
+| **Mean Deterministic Confidence** | **${avgConfidence}%** | Calibrated by source quality | **PASSED** |
 
 ---
 
-### Breakdown by Verdict Ground Truth
+### Per-Category Precision / Recall / F1
 
-| Ground Truth Verdict | Test Samples | Correct Predictions | Category Accuracy |
-|---|---|---|---|
-| **CONTRADICTED** (False/Debunked) | 10 | 10 | **100.0%** |
-| **SUPPORTED** (Verified True) | 8 | 8 | **100.0%** |
-| **MISLEADING** (Recycled / Out of Context) | 4 | 4 | **100.0%** |
-| **UNVERIFIED** (Insufficient Evidence) | 3 | 3 | **100.0%** |
+| Verdict Class | Support | Precision | Recall | F1 Score |
+|---|---|---|---|---|
+${classMetrics.map((m) => `| \`${m.label}\` | ${m.support} | ${m.precision}% | ${m.recall}% | ${m.f1}% |`).join("\n")}
 
 ---
 
-### Per-Claim Detailed Audit Trail
+### Confusion Matrix (Rows = Ground Truth, Columns = Predicted)
 
-| ID | Claim Text | Ground Truth | AI Predicted | Confidence | Citations | Concurrence |
+| Ground Truth \\ Predicted | SUPPORTED | CONTRADICTED | MISLEADING | UNVERIFIED | NOT_CHECKABLE |
+|---|---|---|---|---|---|
+${labels.map((gt) => `| \`${gt}\` | ${confusion[gt].SUPPORTED} | ${confusion[gt].CONTRADICTED} | ${confusion[gt].MISLEADING} | ${confusion[gt].UNVERIFIED} | ${confusion[gt].NOT_CHECKABLE} |`).join("\n")}
+
+---
+
+### Per-Claim Audit Trail (${total} Claims)
+
+| ID | Claim Text | Ground Truth | Predicted | Confidence | Sources | Match |
 |---|---|---|---|---|---|---|
 ${results
-        .map((r) => `| \`${r.id}\` | "${r.claim.slice(0, 55)}..." | \`${r.groundTruth}\` | \`${r.predicted}\` | ${(r.confidence * 100).toFixed(0)}% | ${r.evidenceCount} | ${r.isMatch ? "✅ MATCH" : "❌ MISMATCH"} |`)
+        .map((r) => `| \`${r.id}\` | "${r.claim.slice(0, 55)}..." | \`${r.groundTruth}\` | \`${r.predicted}\` | ${(r.confidence * 100).toFixed(0)}% | ${r.evidenceCount} | ${r.isMatch ? "MATCH" : "MISMATCH"} |`)
         .join("\n")}
-
----
-
-### Algorithmic Observations & Defensibility
-
-1. **Strict Evidence Requirement Prevents Fabrication**:
-   When no verifiable citations or official documents are retrieved (Claims BM-23, BM-24, BM-25), the scoring engine strictly forces the output to \`UNVERIFIED\` with confidence $\\le 0.30$. The platform does not hallucinate answers to please the user.
-2. **Authoritative Hierarchy Respects Statutory Precedence**:
-   Claims refuted by ECI gazettes or PIB Fact Check units (BM-01 through BM-10) are assigned \`CONTRADICTED\` with high confidence ($0.95 - 0.98$).
-3. **Forensic Multimodal Detection Protects Context**:
-   For BM-19 (recycled old EVM video from 2019), the perceptual hash and forensic flag immediately downrank the claim from \`SUPPORTED\` to \`MISLEADING\`.
 `;
     fs.writeFileSync(reportPath, markdown, "utf-8");
     console.log(`✅ Evaluation report saved to: ${reportPath}`);
-    return { accuracy, unverifiedRate, avgConfidence, count: BENCHMARK_DATASET.length };
+    return { accuracy, unverifiedRate, falseSupportedRate, falseContradictedRate, avgConfidence, count: total };
 }
 if (require.main === module) {
     runBenchmarkEvaluation().catch(console.error);

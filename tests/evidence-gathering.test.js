@@ -130,7 +130,7 @@ async function runPhase3Tests() {
             status: SubmissionStatus.RECEIVED,
         },
     });
-    const pipelineOutput = await runVerificationPipeline(testSub.id);
+    const pipelineOutput = await runVerificationPipeline(testSub.id, { skipDuplicateReuse: true });
     assert(pipelineOutput.success === true, "Pipeline execution returned success=true");
     assert(pipelineOutput.status === SubmissionStatus.AI_SUGGESTED, "Pipeline advanced status to AI_SUGGESTED");
     assert((pipelineOutput.evidenceCount ?? 0) > 0, `Gathered ${pipelineOutput.evidenceCount} total evidence records`);

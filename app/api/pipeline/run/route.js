@@ -1,74 +1,55 @@
 import { NextResponse } from "next/server";
-import { runVerificationPipeline } from "@/lib/pipeline/orchestrator";
-import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { enforceRbac } from "@/lib/security/rbac";
+import {
+  checkRateLimit,
+  getClientIp,
+  RATE_LIMIT_POLICIES,
+  buildRateLimitErrorResponse,
+} from "@/lib/security/rate-limit";
+import { authorizeAndExecutePipelineRun } from "@/lib/pipeline/trigger-service";
 
 export const maxDuration = 60;
 
 /**
  * POST /api/pipeline/run
- * Next.js Route Handler for triggering or retrying the AI verification pipeline.
- * Module 3: AI Verification - Vedant
+ * Authenticated and authorization-enforced pipeline execution/retry endpoint.
  */
 export async function POST(req) {
   try {
+    const { user, errorResponse } = await enforceRbac(["SUBMITTER", "REVIEWER", "ADMIN"]);
+    if (errorResponse) return errorResponse;
+
     const clientIp = getClientIp(req);
-    const rateLimit = await checkRateLimit(`pipeline:${clientIp}`, { limit: 10, windowSeconds: 60 });
+    const rateLimit = await checkRateLimit(
+      `pipeline:${user.id}:${clientIp}`,
+      RATE_LIMIT_POLICIES.PIPELINE
+    );
     if (!rateLimit.success) {
-      return NextResponse.json(
-        {
-          error: {
-            code: "RATE_LIMITED",
-            message: "Too many pipeline trigger requests. Please wait before retrying.",
-          },
-        },
-        { status: 429 }
+      return buildRateLimitErrorResponse(
+        NextResponse,
+        rateLimit,
+        "Too many pipeline trigger requests. Please wait before retrying."
       );
     }
 
-    const body = await req.json().catch(() => null);
-    const submissionId = body?.submissionId;
-    const force = body?.force === true;
+    const rawBody = await req.json().catch(() => null);
+    const outcome = await authorizeAndExecutePipelineRun({ user, body: rawBody, clientIp });
 
-    if (!submissionId || typeof submissionId !== "string") {
+    if (outcome.error) {
       return NextResponse.json(
-        {
-          error: {
-            code: "BAD_REQUEST",
-            message: "Parameter 'submissionId' is required.",
-          },
-        },
-        { status: 400 }
+        { error: outcome.error, ...(outcome.data ? { data: outcome.data } : {}) },
+        { status: outcome.status }
       );
     }
 
-    const result = await runVerificationPipeline(submissionId, { force });
-
-    if (!result.success) {
-      return NextResponse.json(
-        {
-          error: {
-            code: "PIPELINE_ERROR",
-            message: result.errors?.[0] || "Pipeline run failed.",
-          },
-          data: result,
-        },
-        { status: 500 }
-      );
-    }
-
-    return NextResponse.json({
-      status: "success",
-      data: result,
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Pipeline trigger failed.";
     return NextResponse.json(
-      {
-        error: {
-          code: "INTERNAL_ERROR",
-          message,
-        },
-      },
+      { status: outcome.status === 202 ? "queued" : "success", data: outcome.data },
+      { status: outcome.status }
+    );
+  } catch (error) {
+    console.error("Unhandled error in POST /api/pipeline/run:", error);
+    return NextResponse.json(
+      { error: { code: "INTERNAL_ERROR", message: "Pipeline execution request failed." } },
       { status: 500 }
     );
   }

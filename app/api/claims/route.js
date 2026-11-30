@@ -1,14 +1,24 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
+import {
+  checkRateLimit,
+  getClientIp,
+  RATE_LIMIT_POLICIES,
+  buildRateLimitErrorResponse,
+} from "@/lib/security/rate-limit";
 
 /**
  * GET /api/claims
- * Public claims catalog with search, filtering, and pagination.
- * Only reviewer-approved claims are publicly accessible.
- * Module 4: Human Review & Public Reporting - Ayush
+ * Public claims catalog with search, filtering, and database-level pagination.
+ * Only reviewer-approved published claims are publicly accessible.
  */
 export async function GET(req) {
   try {
+    const clientIp = getClientIp(req);
+    const rateLimit = await checkRateLimit(`claims:${clientIp}`, RATE_LIMIT_POLICIES.PUBLIC_CLAIMS);
+    if (!rateLimit.success) {
+      return buildRateLimitErrorResponse(NextResponse, rateLimit);
+    }
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search")?.trim();
     const verdict = searchParams.get("verdict");
@@ -66,11 +76,44 @@ export async function GET(req) {
       prisma.claim.count({ where }),
       prisma.claim.findMany({
         where,
-        include: {
+        select: {
+          id: true,
+          text: true,
+          originalText: true,
+          language: true,
+          checkable: true,
+          aiVerdict: true,
+          aiConfidence: true,
+          finalVerdict: true,
+          finalNote: true,
+          publishedAt: true,
+          usedEvidenceIds: true,
+          repeatCount: true,
+          topic: true,
+          state: true,
+          createdAt: true,
           submission: {
             select: { id: true, type: true, url: true, createdAt: true },
           },
           evidence: {
+            select: {
+              id: true,
+              kind: true,
+              sourceName: true,
+              url: true,
+              canonicalUrl: true,
+              actualHostname: true,
+              publisher: true,
+              title: true,
+              snippet: true,
+              exactPassage: true,
+              stance: true,
+              retrievedAt: true,
+              publicationTimestamp: true,
+              contentHash: true,
+              retrievalStatus: true,
+              sourceAuthority: true,
+            },
             orderBy: { createdAt: "asc" },
           },
           reviewedBy: {

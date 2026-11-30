@@ -2,15 +2,24 @@ import { NextResponse } from "next/server";
 import { enforceRbac } from "@/lib/security/rbac";
 import { reviewerQueueQuerySchema } from "@/lib/reviewer/schemas";
 import { getReviewerQueue } from "@/lib/reviewer/service";
+import {
+  checkRateLimit,
+  RATE_LIMIT_POLICIES,
+  buildRateLimitErrorResponse,
+} from "@/lib/security/rate-limit";
 
 /**
  * GET /api/reviewer/queue
- * Returns queue of claims for accredited fact-checkers.
- * Module 4: Human Review & Public Reporting - Ayush
+ * Returns paginated queue of claims for accredited fact-checkers.
  */
 export async function GET(req) {
   const { user, errorResponse } = await enforceRbac(["REVIEWER", "ADMIN"]);
   if (errorResponse) return errorResponse;
+
+  const rateLimit = await checkRateLimit(`reviewer-queue:${user.id}`, RATE_LIMIT_POLICIES.REVIEWER);
+  if (!rateLimit.success) {
+    return buildRateLimitErrorResponse(NextResponse, rateLimit);
+  }
 
   try {
     const { searchParams } = new URL(req.url);
@@ -48,7 +57,7 @@ export async function GET(req) {
       {
         error: {
           code: "INTERNAL_SERVER_ERROR",
-          message,
+          message: "Failed to load reviewer queue.",
         },
       },
       { status: 500 }

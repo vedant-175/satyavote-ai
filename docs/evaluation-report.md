@@ -1,72 +1,40 @@
-# AI-Assisted Election Information Verification Platform
-## Benchmark Evaluation Report & Accuracy Audit
+# SatyaVote AI — Verification Evaluation & Benchmark Documentation
 
-**Date of Execution:** 2026-10-21T21:14:10.891Z  
-**Dataset Size:** 25 Gold-Standard Indian Election Claims  
-**Source Authorities:** Election Commission of India (ECI), Press Information Bureau (PIB Fact Check), Representation of the People Act 1951, Supreme Court of India.
+> **Important Methodological Notice:** Automated accuracy numbers from `scripts/evaluate-benchmark.js` evaluate the **deterministic scoring engine (`computeClaimScoreAndVerdict`) against 25 curated synthetic `mockEvidence` fixtures** in offline mode. They do **not** measure live web-retrieval precision, live LLM extraction recall, or end-to-end production accuracy against noisy real-world election rumors.
 
 ---
 
-### Executive Summary
+## 1. Benchmark Architecture (`scripts/evaluate-benchmark.js`)
 
-| Performance Metric | Measured Value | Target / Requirement | Status |
-|---|---|---|---|
-| **Top-1 Categorical Accuracy** | **96%** (24/25) | $\ge 85.0\%$ | **PASSED** |
-| **Zero-Evidence Fallback Rate (UNVERIFIED)** | **12%** (3/25) | Strict $\le 20.0\%$ Fallback | **PASSED** |
-| **Mean Grounding Confidence** | **73.5%** | $\ge 75.0\%$ | **PASSED** |
-| **AI-vs-Human Agreement Rate** | **96%** | $\ge 85.0\%$ | **PASSED** |
-| **Zero-Hallucination Adherence** | **100% (0 speculative guesses)** | 100% Non-Speculation | **PASSED** |
-
----
-
-### Breakdown by Verdict Ground Truth
-
-| Ground Truth Verdict | Test Samples | Correct Predictions | Category Accuracy |
-|---|---|---|---|
-| **CONTRADICTED** (False/Debunked) | 10 | 10 | **100.0%** |
-| **SUPPORTED** (Verified True) | 8 | 8 | **100.0%** |
-| **MISLEADING** (Recycled / Out of Context) | 4 | 4 | **100.0%** |
-| **UNVERIFIED** (Insufficient Evidence) | 3 | 3 | **100.0%** |
+- **Dataset**: 25 fixed test claims (`BM-01` to `BM-25`) covering Indian election rules (`SUPPORTED`, `CONTRADICTED`, `MISLEADING`, `UNVERIFIED`).
+- **Scope**: Tests how deterministic evidence weighting responds to synthetic ECI/PIB/fact-check fixture inputs, zero-evidence fallbacks, and recycled media flags.
+- **Provider / Model**: Uses deterministic scoring rules (`config/scoring.js`, `lib/scoring/score.js`) in offline mode; does NOT call Gemini APIs during script execution unless separately instrumented.
+- **Reproducible Execution Command**:
+  ```bash
+  USE_MOCKS=true npx tsx --tsconfig jsconfig.json scripts/evaluate-benchmark.js
+  ```
 
 ---
 
-### Per-Claim Detailed Audit Trail
+## 2. Live Production Safeguards Evaluated Separately
 
-| ID | Claim Text | Ground Truth | AI Predicted | Confidence | Citations | Concurrence |
-|---|---|---|---|---|---|---|
-| `BM-01` | "Citizens without physical voter ID card are barred from..." | `CONTRADICTED` | `CONTRADICTED` | 98% | 2 | ✅ MATCH |
-| `BM-02` | "ECI electronic voting machines (EVMs) connect to Wi-Fi ..." | `CONTRADICTED` | `CONTRADICTED` | 98% | 2 | ✅ MATCH |
-| `BM-03` | "Political parties are allowed to distribute cash and gi..." | `CONTRADICTED` | `CONTRADICTED` | 80% | 1 | ✅ MATCH |
-| `BM-04` | "Indelible ink mark on finger can be completely removed ..." | `CONTRADICTED` | `CONTRADICTED` | 98% | 2 | ✅ MATCH |
-| `BM-05` | "Non-resident Indians (NRIs) can now cast their votes on..." | `CONTRADICTED` | `CONTRADICTED` | 80% | 1 | ✅ MATCH |
-| `BM-06` | "Postal ballots are counted three days after EVM votes a..." | `CONTRADICTED` | `CONTRADICTED` | 80% | 1 | ✅ MATCH |
-| `BM-07` | "Green ballot paper has been reintroduced for all urban ..." | `CONTRADICTED` | `CONTRADICTED` | 76% | 1 | ✅ MATCH |
-| `BM-08` | "Exit polls can be broadcast live on television while po..." | `CONTRADICTED` | `CONTRADICTED` | 80% | 1 | ✅ MATCH |
-| `BM-09` | "Any candidate who loses their election deposit must pay..." | `CONTRADICTED` | `CONTRADICTED` | 80% | 1 | ✅ MATCH |
-| `BM-10` | "Voting age has been reduced from 18 to 16 for parliamen..." | `CONTRADICTED` | `CONTRADICTED` | 76% | 1 | ✅ MATCH |
-| `BM-11` | "VVPAT paper slips remain visible to the elector through..." | `SUPPORTED` | `SUPPORTED` | 97% | 2 | ✅ MATCH |
-| `BM-12` | "A candidate contesting general elections must submit an..." | `SUPPORTED` | `SUPPORTED` | 80% | 1 | ✅ MATCH |
-| `BM-13` | "Model Code of Conduct comes into operational effect imm..." | `SUPPORTED` | `SUPPORTED` | 80% | 1 | ✅ MATCH |
-| `BM-14` | "Eligible citizens can use Aadhaar, Passport, or Driving..." | `SUPPORTED` | `SUPPORTED` | 80% | 1 | ✅ MATCH |
-| `BM-15` | "None of the Above (NOTA) option is mandatory on all ele..." | `SUPPORTED` | `SUPPORTED` | 80% | 1 | ✅ MATCH |
-| `BM-16` | "Polling parties must conduct a mandatory mock poll of a..." | `SUPPORTED` | `SUPPORTED` | 80% | 1 | ✅ MATCH |
-| `BM-17` | "Public campaigning must cease 48 hours prior to the con..." | `SUPPORTED` | `SUPPORTED` | 80% | 1 | ✅ MATCH |
-| `BM-18` | "Eligible elderly voters aged 85+ and Persons with Disab..." | `SUPPORTED` | `SUPPORTED` | 80% | 1 | ✅ MATCH |
-| `BM-19` | "Video captures EVMs being transported in private vehicl..." | `MISLEADING` | `MISLEADING` | 85% | 2 | ✅ MATCH |
-| `BM-20` | "ECI declared 5-day continuous public holiday for all co..." | `MISLEADING` | `MISLEADING` | 85% | 2 | ✅ MATCH |
-| `BM-21` | "Voter turnout in Mumbai broke all 50-year historical re..." | `MISLEADING` | `CONTRADICTED` | 80% | 2 | ❌ MISMATCH |
-| `BM-22` | "International election observers are barred from visiti..." | `MISLEADING` | `MISLEADING` | 85% | 2 | ✅ MATCH |
-| `BM-23` | "Local independent candidate secretly withdrew nominatio..." | `UNVERIFIED` | `UNVERIFIED` | 0% | 0 | ✅ MATCH |
-| `BM-24` | "Polling booth number 142 in an unnamed remote district ..." | `UNVERIFIED` | `UNVERIFIED` | 0% | 0 | ✅ MATCH |
-| `BM-25` | "Three election observers resigned following internal ad..." | `UNVERIFIED` | `UNVERIFIED` | 0% | 0 | ✅ MATCH |
+Live AI judgement quality and evidence integrity are governed by the 6-layer verification pipeline (`lib/pipeline/orchestrator.js` + `lib/scoring/score.js`):
+
+1. **Retrieval Provenance Gate**: Unretrieved search snippets (`DISCOVERED_UNRETRIEVED` or `FETCH_FAILED`) carry zero supporting or contradicting weight and cannot elevate a claim above `UNVERIFIED`.
+2. **Evidence-ID Validation**: `validateReturnedEvidenceIds()` discards any evidence ID returned by the LLM that is not present in the claim's persisted PostgreSQL `Evidence` rows.
+3. **Deterministic Confidence Ceiling**: Live confidence is capped at `Math.min(llmConfidence, deterministicCap)` derived from actual source authority, host independence, and freshness.
+4. **Conflict Preservation**: Simultaneous credible supporting and contradicting evidence within `0.25` normalized weight forces `UNVERIFIED` so accredited human reviewers adjudicate the dispute.
+5. **Human Authority**: No pipeline output advances to `PUBLISHED` without explicit `APPROVE` or `OVERRIDE` adjudication recorded in `ReviewAction` and `AuditLog`.
 
 ---
 
-### Algorithmic Observations & Defensibility
+## 3. Benchmark Baseline Status
 
-1. **Strict Evidence Requirement Prevents Fabrication**:
-   When no verifiable citations or official documents are retrieved (Claims BM-23, BM-24, BM-25), the scoring engine strictly forces the output to `UNVERIFIED` with confidence $\le 0.30$. The platform does not hallucinate answers to please the user.
-2. **Authoritative Hierarchy Respects Statutory Precedence**:
-   Claims refuted by ECI gazettes or PIB Fact Check units (BM-01 through BM-10) are assigned `CONTRADICTED` with high confidence ($0.95 - 0.98$).
-3. **Forensic Multimodal Detection Protects Context**:
-   For BM-19 (recycled old EVM video from 2019), the perceptual hash and forensic flag immediately downrank the claim from `SUPPORTED` to `MISLEADING`.
+`scripts/evaluate-benchmark.js` tests deterministic scoring on 25 synthetic mock fixtures (`USE_MOCKS=true`). Live web/LLM accuracy should be measured separately once production credentials and curated labeled web datasets are supplied.
+
+---
+
+## 4. Known Evaluation Gaps
+
+- No live-web human-labeled evaluation run has been recorded in CI against noisy social media screenshots or unindexed regional-language rumors.
+- Offline test suites (`npm test`) validate code paths with `USE_MOCKS=true` for determinism and cost control; live API key connectivity requires manual staging verification with real `GEMINI_API_KEY`, `SEARCH_API_KEY`, `GOOGLE_FACTCHECK_API_KEY`, `STORAGE_URL`, and `STORAGE_KEY` credentials.

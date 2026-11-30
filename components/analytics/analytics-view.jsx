@@ -77,11 +77,15 @@ export function AnalyticsView({ stats }) {
             <BrainCircuit className="w-4 h-4 text-[#A3D995]" />
           </div>
           <div className="text-2xl sm:text-3xl font-bold font-mono text-[#A3D995]">
-            {stats.aiHumanAgreementRate}%
+            {stats.aiHumanAgreementRate !== null ? `${stats.aiHumanAgreementRate}%` : "Insufficient data"}
           </div>
           <p className="text-[11px] text-[#B9BBAF]">
-            <span className="font-mono text-[#A3D995] font-semibold">{stats.totalReviewed - stats.overriddenCount}</span> agreed &bull;{" "}
-            <span className="font-mono text-[#F0B873] font-semibold">{stats.overriddenCount}</span> reviewer overrides
+            <span className="font-mono text-[#A3D995] font-semibold">
+              {stats.humanApprovedCount ?? Math.max(0, (stats.totalReviewed || 0) - (stats.overriddenCount || 0))}
+            </span>{" "}
+            agreed &bull;{" "}
+            <span className="font-mono text-[#F0B873] font-semibold">{stats.overriddenCount || 0}</span>{" "}
+            reviewer overrides
           </p>
         </div>
 
@@ -91,10 +95,10 @@ export function AnalyticsView({ stats }) {
             <Clock className="w-4 h-4 text-[#C4A3F7]" />
           </div>
           <div className="text-2xl sm:text-3xl font-bold font-mono text-[#F1F0E8]">
-            ~{stats.avgReviewTimeMinutes}m
+            {stats.avgReviewTimeMinutes !== null ? `~${stats.avgReviewTimeMinutes}m` : "Insufficient data"}
           </div>
           <p className="text-[11px] text-[#B9BBAF]">
-            From ingestion to accredited publication
+            Pipeline failures: <span className="font-mono text-[#F1F0E8]">{stats.pipelineFailures ?? 0}</span> &bull; Unretrieved leads: <span className="font-mono text-[#F1F0E8]">{stats.evidenceRetrievalFailures ?? 0}</span>
           </p>
         </div>
 
@@ -161,7 +165,7 @@ export function AnalyticsView({ stats }) {
                 <span>{t.analytics.agreementInsightsTitle}</span>
               </h2>
               <span className="text-xs font-mono font-bold text-[#A3D995]">
-                {stats.aiHumanAgreementRate}% Concordance
+                {stats.aiHumanAgreementRate !== null ? `${stats.aiHumanAgreementRate}% Concordance` : "Insufficient data"}
               </span>
             </div>
 
@@ -173,20 +177,20 @@ export function AnalyticsView({ stats }) {
               <div className="flex items-center justify-between text-xs">
                 <span className="text-[#F1F0E8]">Concordant AI Predictions</span>
                 <span className="font-mono text-[#A3D995] font-bold">
-                  {stats.totalReviewed - stats.overriddenCount} ({stats.aiHumanAgreementRate}%)
+                  {stats.totalReviewed - stats.overriddenCount} ({stats.aiHumanAgreementRate !== null ? `${stats.aiHumanAgreementRate}%` : "—"})
                 </span>
               </div>
               <div className="w-full bg-[#1C211C] rounded-full h-2 overflow-hidden border border-[#454D3E]">
                 <div
                   className="bg-[#788766] h-2 rounded-full transition-all duration-500"
-                  style={{ width: `${Math.min(100, stats.aiHumanAgreementRate)}%` }}
+                  style={{ width: `${Math.min(100, stats.aiHumanAgreementRate ?? 0)}%` }}
                 />
               </div>
 
               <div className="flex items-center justify-between text-xs pt-1">
                 <span className="text-[#F1F0E8]">Reviewer Overrides (Reasoned Corrections)</span>
                 <span className="font-mono text-[#F0B873] font-bold">
-                  {stats.overriddenCount} ({stats.totalReviewed > 0 ? (100 - stats.aiHumanAgreementRate).toFixed(1) : 0}%)
+                  {stats.overriddenCount} ({stats.totalReviewed > 0 && stats.aiHumanAgreementRate !== null ? `${(100 - stats.aiHumanAgreementRate).toFixed(1)}%` : "—"})
                 </span>
               </div>
             </div>

@@ -2,10 +2,18 @@ import { NextResponse } from "next/server";
 import { enforceRbac } from "@/lib/security/rbac";
 import { prisma } from "@/lib/db/prisma";
 import { sourceProfileInputSchema } from "@/lib/reviewer/schemas";
+import {
+  checkRateLimit,
+  RATE_LIMIT_POLICIES,
+  buildRateLimitErrorResponse,
+} from "@/lib/security/rate-limit";
 
 export async function PATCH(req, { params }) {
   const { user, errorResponse } = await enforceRbac(["ADMIN"]);
   if (errorResponse) return errorResponse;
+
+  const rateLimit = await checkRateLimit(`admin-src:${user.id}`, RATE_LIMIT_POLICIES.ADMIN);
+  if (!rateLimit.success) return buildRateLimitErrorResponse(NextResponse, rateLimit);
 
   try {
     const { id } = await params;
@@ -86,6 +94,9 @@ export async function PATCH(req, { params }) {
 export async function DELETE(req, { params }) {
   const { user, errorResponse } = await enforceRbac(["ADMIN"]);
   if (errorResponse) return errorResponse;
+
+  const rateLimit = await checkRateLimit(`admin-src:${user.id}`, RATE_LIMIT_POLICIES.ADMIN);
+  if (!rateLimit.success) return buildRateLimitErrorResponse(NextResponse, rateLimit);
 
   try {
     const { id } = await params;

@@ -2,10 +2,20 @@ import { NextResponse } from "next/server";
 import { enforceRbac } from "@/lib/security/rbac";
 import { prisma } from "@/lib/db/prisma";
 import { userRoleUpdateSchema } from "@/lib/reviewer/schemas";
+import {
+  checkRateLimit,
+  RATE_LIMIT_POLICIES,
+  buildRateLimitErrorResponse,
+} from "@/lib/security/rate-limit";
 
 export async function PATCH(req, { params }) {
   const { user, errorResponse } = await enforceRbac(["ADMIN"]);
   if (errorResponse) return errorResponse;
+
+  const rateLimit = await checkRateLimit(`admin-role:${user.id}`, RATE_LIMIT_POLICIES.ADMIN);
+  if (!rateLimit.success) {
+    return buildRateLimitErrorResponse(NextResponse, rateLimit);
+  }
 
   try {
     const { id: targetUserId } = await params;
@@ -59,13 +69,15 @@ export async function PATCH(req, { params }) {
       }
     }
 
-    const updatedUser = await prisma.$transaction(async (tx) => {
-      const u = await tx.user.update({
+    const [updatedUser] = await prisma.$transaction([
+      prisma.user.update({
         where: { id: targetUserId },
-        data: { role: parsed.data.role },
-      });
-
-      await tx.auditLog.create({
+        data: {
+          role: parsed.data.role,
+          tokenVersion: { increment: 1 }, // Invalidate active sessions upon role change
+        },
+      }),
+      prisma.auditLog.create({
         data: {
           actorType: "USER",
           actorId: user.id,
@@ -75,13 +87,11 @@ export async function PATCH(req, { params }) {
           metadata: {
             previousRole: targetUser.role,
             newRole: parsed.data.role,
-            updatedByEmail: user.email,
+            updatedById: user.id,
           },
         },
-      });
-
-      return u;
-    });
+      }),
+    ]);
 
     return NextResponse.json({
       status: "success",

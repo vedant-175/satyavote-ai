@@ -101,11 +101,15 @@ export default function SubmissionResultPage({ params }) {
   const handleRetryVerification = async () => {
     setIsRetrying(true);
     try {
-      await fetch("/api/pipeline/run", {
+      const res = await fetch("/api/pipeline/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ submissionId: id, force: true }),
+        body: JSON.stringify({ submissionId: id }),
       });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        setError(errJson?.error?.message || "Failed to trigger verification retry.");
+      }
       await fetchStatus(true);
     } catch {
       setError("Failed to trigger verification retry.");
@@ -651,8 +655,8 @@ export default function SubmissionResultPage({ params }) {
           </div>
         )}
 
-        {/* Submitted Image Asset */}
-        {data.imageUrl && (
+        {/* Submitted Image Asset (Private RBAC Proxy) */}
+        {(data.imageAccessUrl || data.imageUrl) && (
           <div className="space-y-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[#B9BBAF] font-mono block">
               Submitted Election Graphic / Flyer:
@@ -660,7 +664,7 @@ export default function SubmissionResultPage({ params }) {
             <div className="rounded-xl bg-[#1C211C] border border-[#454D3E] p-3 flex flex-col items-center justify-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={data.imageUrl}
+                src={data.imageAccessUrl || data.imageUrl}
                 alt="Submitted election flyer"
                 className="max-h-80 object-contain rounded-lg"
               />

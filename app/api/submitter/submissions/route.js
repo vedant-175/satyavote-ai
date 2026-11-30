@@ -1,67 +1,76 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
-import { getCurrentUser } from "@/lib/security/rbac";
+import { enforceRbac } from "@/lib/security/rbac";
+import {
+  checkRateLimit,
+  RATE_LIMIT_POLICIES,
+  buildRateLimitErrorResponse,
+} from "@/lib/security/rate-limit";
 
-export async function GET() {
+/**
+ * GET /api/submitter/submissions
+ * Authenticated citizen-only dashboard endpoint with DB-level pagination and ownership isolation.
+ */
+export async function GET(req) {
   try {
-    const currentUser = await getCurrentUser();
+    const { user, errorResponse } = await enforceRbac(["SUBMITTER", "ADMIN"]);
+    if (errorResponse) return errorResponse;
 
-    if (!currentUser?.id) {
-      return NextResponse.json(
-        { error: "Authentication required to access personal submissions." },
-        { status: 401 }
-      );
+    const rateLimit = await checkRateLimit(`sub-dash:${user.id}`, RATE_LIMIT_POLICIES.SUBMISSION);
+    if (!rateLimit.success) {
+      return buildRateLimitErrorResponse(NextResponse, rateLimit);
     }
 
-    if (currentUser.role !== "SUBMITTER" && currentUser.role !== "ADMIN") {
-      return NextResponse.json(
-        { error: "Access restricted: Reviewers cannot access citizen submission dashboards." },
-        { status: 403 }
-      );
-    }
+    const { searchParams } = new URL(req.url);
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(searchParams.get("limit") || "20", 10) || 20));
 
-    // Fetch user's own submissions with attached claims
-    const submissions = await prisma.submission.findMany({
-      where: { submitterId: currentUser.id },
-      include: {
-        claims: {
-          select: {
-            id: true,
-            text: true,
-            finalVerdict: true,
-            publishedAt: true,
+    const where = { submitterId: user.id };
+
+    const [total, pending, completed, submissions] = await Promise.all([
+      prisma.submission.count({ where }),
+      prisma.submission.count({
+        where: { ...where, status: { notIn: ["PUBLISHED", "REJECTED"] } },
+      }),
+      prisma.submission.count({
+        where: { ...where, status: { in: ["PUBLISHED", "REJECTED"] } },
+      }),
+      prisma.submission.findMany({
+        where,
+        select: {
+          id: true,
+          type: true,
+          rawText: true,
+          url: true,
+          status: true,
+          createdAt: true,
+          claims: {
+            select: {
+              id: true,
+              text: true,
+              finalVerdict: true,
+              publishedAt: true,
+            },
           },
         },
-      },
-      orderBy: { createdAt: "desc" },
-    });
-
-    // Compute metrics
-    const total = submissions.length;
-    let pending = 0;
-    let completed = 0;
+        orderBy: { createdAt: "desc" },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+    ]);
 
     const formattedList = submissions.map((sub) => {
-      const isCompleted = sub.status === "PUBLISHED" || sub.status === "REJECTED";
-      if (isCompleted) {
-        completed++;
-      } else {
-        pending++;
-      }
-
-      // Readable status mapping
       let displayStatus = "Submitted";
       if (sub.status === "RECEIVED") {
         displayStatus = "Submitted";
-      } else if (sub.status === "AI_SUGGESTED" || sub.status === "IN_REVIEW" || sub.status === "PROCESSING") {
+      } else if (["AI_SUGGESTED", "IN_REVIEW", "PROCESSING"].includes(sub.status)) {
         displayStatus = "Under Review";
-      } else if (sub.status === "PUBLISHED") {
+      } else if (["PUBLISHED", "REJECTED"].includes(sub.status)) {
         displayStatus = "Reviewed";
-      } else if (sub.status === "REJECTED") {
-        displayStatus = "Reviewed";
+      } else if (sub.status === "FAILED") {
+        displayStatus = "Failed (Retry Available)";
       }
 
-      // Final verdict: only show if published
       const publishedClaim = sub.claims?.find((c) => c.publishedAt && c.finalVerdict);
       let verdictDisplay = null;
       if (publishedClaim) {
@@ -71,7 +80,6 @@ export async function GET() {
         else verdictDisplay = "Unverified";
       }
 
-      // Title or snippet
       const title =
         sub.claims?.[0]?.text ||
         sub.rawText?.slice(0, 80) ||
@@ -95,18 +103,20 @@ export async function GET() {
     return NextResponse.json({
       status: "success",
       data: {
-        metrics: {
-          total,
-          pending,
-          completed,
-        },
+        metrics: { total, pending, completed },
         submissions: formattedList,
+        pagination: {
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit) || 1,
+        },
       },
     });
   } catch (error) {
     console.error("Error in GET /api/submitter/submissions:", error);
     return NextResponse.json(
-      { error: "Failed to fetch user submissions." },
+      { error: "Failed to retrieve personal submissions." },
       { status: 500 }
     );
   }

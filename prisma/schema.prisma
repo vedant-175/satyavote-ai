@@ -14,6 +14,7 @@ model User {
   email          String         @unique
   passwordHash   String
   role           Role           @default(SUBMITTER)
+  tokenVersion   Int            @default(1)
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
   reviewedClaims Claim[]        @relation("ReviewedClaims")
@@ -24,24 +25,30 @@ model User {
 }
 
 model Submission {
-  id            String           @id @default(cuid())
-  type          SubmissionType
-  rawText       String?
-  url           String?
-  imageUrl      String?
-  language      String           @default("en")
-  status        SubmissionStatus @default(RECEIVED)
-  submitterId   String?
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
-  claims        Claim[]
-  imageAnalysis ImageAnalysis?
-  pipelineRuns  PipelineRun[]
-  submitter     User?            @relation("UserSubmissions", fields: [submitterId], references: [id])
+  id              String           @id @default(cuid())
+  type            SubmissionType
+  rawText         String?
+  url             String?
+  imageUrl        String?
+  imageStorageKey String?
+  imageMimeType   String?
+  imageSizeBytes  Int?
+  isDemo          Boolean          @default(false)
+  language        String           @default("en")
+  status          SubmissionStatus @default(RECEIVED)
+  submitterId     String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  claims          Claim[]
+  imageAnalysis   ImageAnalysis?
+  pipelineRuns    PipelineRun[]
+  pipelineJobs    PipelineJob[]
+  submitter       User?            @relation("UserSubmissions", fields: [submitterId], references: [id])
 
   @@index([status])
   @@index([submitterId])
   @@index([createdAt])
+  @@index([isDemo])
 }
 
 model Claim {
@@ -52,13 +59,18 @@ model Claim {
   language        String         @default("en")
   checkable       Boolean        @default(true)
   embedding       Float[]
+  embeddingModel  String?
+  embeddingDim    Int?
   aiVerdict       Verdict        @default(UNVERIFIED)
   aiConfidence    Float          @default(0.0)
   aiReasoning     String?
+  usedEvidenceIds String[]       @default([])
   finalVerdict    Verdict?
   finalNote       String?
   reviewedById    String?
   publishedAt     DateTime?
+  version         Int            @default(1)
+  isDemo          Boolean        @default(false)
   matchedClaimId  String?
   similarityScore Float?
   repeatCount     Int            @default(1)
@@ -80,25 +92,43 @@ model Claim {
   @@index([topic])
   @@index([state])
   @@index([repeatCount])
+  @@index([isDemo])
 }
 
 model Evidence {
-  id          String       @id @default(cuid())
-  claimId     String
-  kind        EvidenceKind
-  sourceName  String
-  url         String?
-  title       String?
-  snippet     String?
-  stance      Stance       @default(NEUTRAL)
-  retrievedAt DateTime     @default(now())
-  rawJson     Json?
-  createdAt   DateTime     @default(now())
-  claim       Claim        @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  id                   String       @id @default(cuid())
+  claimId              String
+  kind                 EvidenceKind
+  sourceName           String
+  url                  String?
+  originalUrl          String?
+  canonicalUrl         String?
+  actualHostname       String?
+  publisher            String?
+  sourceCategory       String?
+  title                String?
+  snippet              String?
+  exactPassage         String?
+  stance               Stance       @default(NEUTRAL)
+  retrievedAt          DateTime     @default(now())
+  publicationTimestamp DateTime?
+  contentHash          String?
+  retrievalStatus      String       @default("LEGACY_UNVERIFIED")
+  retrievalMethod      String?
+  httpStatus           Int?
+  contentType          String?
+  sourceAuthority      String?
+  relevanceScore       Float?
+  isIndependent        Boolean      @default(true)
+  reusedFromClaimId    String?
+  rawJson              Json?
+  createdAt            DateTime     @default(now())
+  claim                Claim        @relation(fields: [claimId], references: [id], onDelete: Cascade)
 
   @@index([claimId])
   @@index([kind])
   @@index([stance])
+  @@index([retrievalStatus])
 }
 
 model ImageAnalysis {
@@ -130,16 +160,18 @@ model SourceProfile {
 }
 
 model ReviewAction {
-  id          String           @id @default(cuid())
-  claimId     String
-  reviewerId  String
-  action      ReviewActionType
-  fromVerdict Verdict?
-  toVerdict   Verdict?
-  note        String?
-  createdAt   DateTime         @default(now())
-  claim       Claim            @relation(fields: [claimId], references: [id], onDelete: Cascade)
-  reviewer    User             @relation("ReviewerActions", fields: [reviewerId], references: [id], onDelete: Cascade)
+  id               String           @id @default(cuid())
+  claimId          String
+  reviewerId       String
+  action           ReviewActionType
+  fromVerdict      Verdict?
+  toVerdict        Verdict?
+  note             String?
+  evidenceIds      String[]         @default([])
+  submissionStatus String?
+  createdAt        DateTime         @default(now())
+  claim            Claim            @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  reviewer         User             @relation("ReviewerActions", fields: [reviewerId], references: [id], onDelete: Cascade)
 
   @@index([claimId])
   @@index([reviewerId])
@@ -166,6 +198,7 @@ model PipelineRun {
   id            String            @id @default(cuid())
   submissionId  String
   step          String
+  attempt       Int               @default(1)
   status        PipelineRunStatus @default(PENDING)
   startedAt     DateTime          @default(now())
   finishedAt    DateTime?
@@ -174,9 +207,41 @@ model PipelineRun {
   createdAt     DateTime          @default(now())
   submission    Submission        @relation(fields: [submissionId], references: [id], onDelete: Cascade)
 
+  @@unique([submissionId, step, attempt])
   @@index([submissionId])
   @@index([step])
   @@index([status])
+}
+
+model PipelineJob {
+  id              String            @id @default(cuid())
+  submissionId    String
+  idempotencyKey  String            @unique
+  status          PipelineJobStatus @default(PENDING)
+  provider        String            @default("POSTGRES_QUEUE")
+  externalEventId String?
+  attemptCount    Int               @default(0)
+  maxAttempts     Int               @default(3)
+  nextRunAt       DateTime          @default(now())
+  lockedAt        DateTime?
+  lockOwner       String?
+  lastError       String?
+  completedAt     DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  submission      Submission        @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+  @@index([status, nextRunAt])
+}
+
+model RateLimitBucket {
+  key         String   @id
+  count       Int      @default(0)
+  windowStart DateTime @default(now())
+  expiresAt   DateTime
+
+  @@index([expiresAt])
 }
 
 enum Role {
@@ -241,4 +306,12 @@ enum PipelineRunStatus {
   RUNNING
   COMPLETED
   FAILED
+}
+
+enum PipelineJobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  DEAD_LETTER
 }

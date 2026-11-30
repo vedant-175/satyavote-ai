@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
-import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import {
+  checkRateLimit,
+  getClientIp,
+  RATE_LIMIT_POLICIES,
+  buildRateLimitErrorResponse,
+} from "@/lib/security/rate-limit";
 
 const registerSchema = z
   .object({
@@ -40,25 +45,13 @@ const registerSchema = z
 export async function POST(req) {
   try {
     const clientIp = getClientIp(req);
-    const rateLimit = await checkRateLimit(`register:${clientIp}`, {
-      limit: 10,
-      windowSeconds: 60,
-    });
+    const rateLimit = await checkRateLimit(`register:${clientIp}`, RATE_LIMIT_POLICIES.REGISTER);
 
     if (!rateLimit.success) {
-      return NextResponse.json(
-        {
-          error: {
-            code: "RATE_LIMITED",
-            message: "Too many registration attempts. Please try again shortly.",
-          },
-        },
-        {
-          status: 429,
-          headers: {
-            "Retry-After": Math.ceil((rateLimit.resetAt - Date.now()) / 1000).toString(),
-          },
-        }
+      return buildRateLimitErrorResponse(
+        NextResponse,
+        rateLimit,
+        "Too many registration attempts. Please try again shortly."
       );
     }
 

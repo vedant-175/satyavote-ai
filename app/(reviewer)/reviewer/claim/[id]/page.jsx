@@ -82,6 +82,7 @@ export default function ClaimReviewPage({ params }) {
           action: activeAction,
           newVerdict: activeAction === "OVERRIDE" ? overrideVerdict : undefined,
           note: note.trim() || undefined,
+          version: claim?.version,
         }),
       });
 
@@ -249,10 +250,10 @@ export default function ClaimReviewPage({ params }) {
                 </div>
               )}
 
-              {claim.submission.imageUrl && (
+              {(claim.submission.imageAccessUrl || claim.submission.imageUrl) && (
                 <div className="mt-2 rounded-lg overflow-hidden border border-[#454D3E]">
                   <img
-                    src={claim.submission.imageUrl}
+                    src={claim.submission.imageAccessUrl || claim.submission.imageUrl}
                     alt="Submitted Election Media"
                     className="w-full max-h-48 object-cover bg-black/40"
                   />
@@ -419,6 +420,16 @@ export default function ClaimReviewPage({ params }) {
                         <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[#1C211C] text-[#B9BBAF] border border-[#454D3E]">
                           {ev.kind}
                         </span>
+                        {ev.retrievalStatus && (
+                          <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[#1C211C] text-[#A3D995] border border-[#454D3E]">
+                            {ev.retrievalStatus}
+                          </span>
+                        )}
+                        {ev.actualHostname && (
+                          <span className="text-[10px] font-mono text-[#B9BBAF]">
+                            [{ev.actualHostname}]
+                          </span>
+                        )}
                       </div>
                       <span
                         className={`text-[10px] font-mono px-2 py-0.5 rounded font-semibold border ${getStanceStyle(
@@ -433,10 +444,16 @@ export default function ClaimReviewPage({ params }) {
                       <h4 className="text-xs font-medium text-[#F1F0E8]">{ev.title}</h4>
                     )}
 
-                    {ev.snippet && (
+                    {(ev.exactPassage || ev.snippet) && (
                       <p className="text-xs text-[#B9BBAF] leading-relaxed bg-[#1C211C] p-2.5 rounded-lg border border-[#454D3E]">
-                        {ev.snippet}
+                        {ev.exactPassage || ev.snippet}
                       </p>
+                    )}
+
+                    {ev.contentHash && (
+                      <div className="text-[10px] font-mono text-[#B9BBAF] truncate">
+                        SHA-256: {ev.contentHash}
+                      </div>
                     )}
 
                     {ev.url && (

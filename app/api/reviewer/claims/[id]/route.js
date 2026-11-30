@@ -1,15 +1,24 @@
 import { NextResponse } from "next/server";
 import { enforceRbac } from "@/lib/security/rbac";
 import { prisma } from "@/lib/db/prisma";
+import {
+  checkRateLimit,
+  RATE_LIMIT_POLICIES,
+  buildRateLimitErrorResponse,
+} from "@/lib/security/rate-limit";
 
 /**
  * GET /api/reviewer/claims/[id]
- * Retrieves claim details, citations, and review history.
- * Module 4: Human Review & Public Reporting - Ayush
+ * Retrieves claim details, citations, provenance metadata, and review history.
  */
 export async function GET(req, { params }) {
   const { user, errorResponse } = await enforceRbac(["REVIEWER", "ADMIN"]);
   if (errorResponse) return errorResponse;
+
+  const rateLimit = await checkRateLimit(`reviewer-detail:${user.id}`, RATE_LIMIT_POLICIES.REVIEWER);
+  if (!rateLimit.success) {
+    return buildRateLimitErrorResponse(NextResponse, rateLimit);
+  }
 
   try {
     const { id: claimId } = await params;
@@ -23,13 +32,23 @@ export async function GET(req, { params }) {
         reviewActions: {
           include: {
             reviewer: {
-              select: { id: true, name: true, email: true, role: true },
+              select: { id: true, name: true, role: true },
             },
           },
           orderBy: { createdAt: "desc" },
         },
         submission: {
-          include: {
+          select: {
+            id: true,
+            type: true,
+            rawText: true,
+            url: true,
+            imageUrl: true,
+            imageStorageKey: true,
+            imageMimeType: true,
+            language: true,
+            status: true,
+            createdAt: true,
             imageAnalysis: true,
             claims: {
               select: {
@@ -58,17 +77,28 @@ export async function GET(req, { params }) {
       );
     }
 
+    const sanitizedSubmission = {
+      ...claim.submission,
+      imageAccessUrl: claim.submission.imageStorageKey
+        ? `/api/submissions/${claim.submission.id}/image`
+        : claim.submission.imageUrl || null,
+      imageStorageKey: undefined,
+    };
+
     return NextResponse.json({
       status: "success",
-      data: claim,
+      data: {
+        ...claim,
+        submission: sanitizedSubmission,
+      },
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to retrieve claim details.";
+    console.error("[ReviewerDetail API] Error:", err);
     return NextResponse.json(
       {
         error: {
           code: "INTERNAL_SERVER_ERROR",
-          message,
+          message: "Failed to retrieve claim details.",
         },
       },
       { status: 500 }

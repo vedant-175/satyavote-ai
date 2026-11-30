@@ -1,85 +1,127 @@
 # SatyaVote AI — AI-Assisted Election Information Verification Platform
 
-> **Engineering Prototype — Human-in-the-Loop Election Verification System**  
-> Built with Next.js 16 (App Router), React 19, Auth.js v5, Prisma ORM, and Supabase PostgreSQL.
+> **Human-in-the-Loop Election Verification Platform (India)**  
+> Built with Next.js 16 (App Router, JavaScript/JSX), React 19, Auth.js v5, Prisma ORM, Supabase PostgreSQL, and Supabase Private Storage.
 
-SatyaVote AI helps citizens submit election-related links, text claims, and flyers/posters for structured claim decomposition, SSRF-hardened source retrieval, evidence-grounded provisional AI evaluation, and mandatory accredited human reviewer adjudication before public publication.
+SatyaVote AI enables citizens to submit election-related news links, text claims, and flyers/posters for structured atomic claim decomposition, SSRF-pinned source retrieval, evidence-grounded provisional AI evaluation, and mandatory accredited human reviewer adjudication prior to public publication.
 
-**Governing Principle:** AI outputs remain provisional (`AI_SUGGESTED`). Human reviewers retain final publication authority (`PUBLISHED`). Claims lacking retrieved evidence remain `UNVERIFIED`.
-
----
-
-## 1. Key Capabilities
-
-- **Authorized Intake & Citizen Privacy**: Citizen `SUBMITTER` accounts upload links, text claims, or validated JPG/PNG/WEBP images (stored in private object storage outside PostgreSQL, never exposed publicly). Private/pending submissions are strictly isolated by ownership and role.
-- **Evidence Provenance Pipeline**: Search results from ECI/PIB/fact-checkers/web are treated strictly as discovery leads until retrieved through the SSRF-pinned fetch layer, checked for exact publisher hostname authenticity, extracted via Cheerio, and hashed via SHA-256 over retrieved text.
-- **Live Deterministic Scoring Reconciliation**: LLM judgement references validated database `Evidence` IDs and is bounded conservatively by `computeClaimScoreAndVerdict()` (`lib/scoring/score.js`) based on retrieval status, source authority, source independence, freshness, and conflicts.
-- **Durable Background Processing**: Persistent PostgreSQL `PipelineJob` queue with idempotency keys, atomic leases, exponential backoff retries, stale recovery, and optional Inngest Event API dispatch.
-- **Human Review Workbench & Audit Ledger**: DB-paginated priority queue (`/reviewer`), optimistic `version` locking against concurrent edits, mandatory evidence gates on categorical approvals, and append-only `ReviewAction` + `AuditLog` tracking.
-- **Honest Public Analytics (`/analytics`)**: Aggregates strictly non-demo PostgreSQL observations (distinguishing total submissions, extracted/reviewed/published claims, pipeline failures, and retrieval failures; reporting `Insufficient data` when zero reviewed observations exist).
+**Governing Principle:** AI outputs remain provisional (`AI_SUGGESTED`). Accredited human reviewers retain final publication authority (`PUBLISHED`). Claims lacking retrieved evidence remain `UNVERIFIED`.
 
 ---
 
-## 2. Quickstart — Local Development Setup
+## 1. Key Architecture & Security Controls
+
+- **Citizen Privacy & API Authorization:** Strict server-side ownership and role isolation across `/api/submissions`, `/api/submissions/[id]`, `/api/submissions/[id]/image`, `/api/submitter/submissions`, `/api/pipeline/run`, `/api/reviewer/*`, and `/api/admin/*`. Unauthenticated callers only see sanitized `PUBLISHED` records; cross-citizen probing returns uniform non-leaking responses (`401`/`404`).
+- **Evidence Provenance Pipeline:** Search hits from ECI, PIB, Google Fact Check, and Tavily web search are verified by exact publisher hostname (blocking lookalikes like `eci-gov-in.example.com`, `eci.gov.in.attacker.example`, `fakepib.in`), fetched through the SSRF-pinned `safeFetch` layer, extracted via Cheerio, and hashed via SHA-256 over retrieved text. Unretrieved leads stay `DISCOVERED_UNRETRIEVED` (`NEUTRAL`).
+- **Live Deterministic Scoring Reconciliation:** Step 5 persists `Evidence` rows first, supplies real DB IDs to LLM judgement (`gemini-flash-lite-latest`), rejects hallucinated IDs, and bounds verdicts/confidence through `reconcileJudgementWithDeterministicScoring()` (`lib/scoring/score.js`).
+- **Durable Background Job Queue:** Persistent PostgreSQL `PipelineJob` table (`PENDING` -> `RUNNING` -> `COMPLETED` | `FAILED` backoff retries -> `DEAD_LETTER`), idempotent stage tracking via `(submissionId, step, attempt)`, stale lease recovery, and authenticated worker endpoint `/api/pipeline/worker` (`CRON_SECRET` or `ADMIN`).
+- **Private Object Storage:** Binary image uploads (JPG/PNG/WEBP, 5 MB streamed limit, magic-byte & MIME verified) are stored in a **private** Supabase Storage bucket (`submission-images`) outside PostgreSQL and served solely through authenticated proxy `/api/submissions/[id]/image`.
+- **Distributed Rate Limiting & Auth Hardening:** Shared Supabase PostgreSQL `RateLimitBucket` rate limiter across serverless instances, `User.tokenVersion` session invalidation on role changes, fail-closed `AUTH_SECRET` (>= 32 chars) and `USE_MOCKS=false` runtime guards, and non-destructive seeding (`prisma/seed.js` refuses production).
+- **Human Review Workbench & Public Analytics:** DB-paginated reviewer queue (`/reviewer`), optimistic `Claim.version` concurrency lock, mandatory retrieved-evidence gate for categorical approvals, append-only `ReviewAction` + `AuditLog` audit trails, and live non-demo analytics (`/analytics`).
+
+---
+
+## 2. Core Application Surfaces
+
+| Route | Access | Purpose |
+|---|---|---|
+| `/` | Public | Platform landing overview & navigation |
+| `/claims`, `/claims/[id]` | Public | Certified human-published election claims catalog & multilingual shareable reports |
+| `/analytics` | Public | Live database metrics (concordance, review turnaround, topic/state breakdown, failure counts) |
+| `/methodology` | Public | Verification methodology, ethics notice, and platform limitations |
+| `/login`, `/register` | Public | Submitter sign-in / registration and Fact-Check Reviewer sign-in |
+| `/dashboard` | Submitter / Admin | Personal submission tracker & metrics |
+| `/submit` | Submitter / Admin | Authenticated LINK / TEXT / IMAGE intake form |
+| `/result/[id]` | Owner / Reviewer / Admin (or Public if `PUBLISHED`) | Stepper progress, forensic summary, retry button (`FAILED`/`RECEIVED`), and cited evidence |
+| `/reviewer`, `/reviewer/claim/[id]` | Reviewer / Admin | DB-paginated priority review desk, provenance inspection, Approve / Override / Escalate |
+| `/admin` | Admin | User role management (invalidates active sessions on role change), source allowlist, audit logs |
+
+---
+
+## 3. Quickstart — Local Development Setup
 
 ### Prerequisites
 - Node.js v20+
-- PostgreSQL (Supabase Transaction Pooler + Direct connection URLs)
+- Supabase PostgreSQL (Transaction Pooler `:6543` for `DATABASE_URL` and Direct `:5432` for `DIRECT_URL`)
+- Private Supabase Storage bucket named `submission-images` (`5 MB` limit, MIME types: `image/jpeg, image/png, image/webp`)
 
 ### Installation & Setup
-1. **Install dependencies**:
+1. **Install dependencies:**
    ```bash
    npm install
    ```
-2. **Configure environment variables**:
-   Copy `.env.example` to `.env` and fill your Supabase `DATABASE_URL` / `DIRECT_URL`, `AUTH_SECRET` (>= 32 chars), and API keys (`GEMINI_API_KEY`, `SEARCH_API_KEY`, `GOOGLE_FACTCHECK_API_KEY`, `STORAGE_URL`, `STORAGE_KEY`).
-3. **Apply schema migration & generate Prisma Client**:
+2. **Configure environment variables:**
+   Copy `.env.example` to `.env` and fill all 17 variables (`DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET`, `AUTH_TRUST_HOST`, `NEXTAUTH_URL`, `NEXT_PUBLIC_APP_URL`, `AI_PROVIDER`, `GEMINI_API_KEY`, `GOOGLE_FACTCHECK_API_KEY`, `SEARCH_PROVIDER`, `SEARCH_API_KEY`, `REVERSE_IMAGE_API_KEY`, `STORAGE_BUCKET`, `STORAGE_URL`, `STORAGE_KEY`, `CRON_SECRET`, `USE_MOCKS`).
+3. **Apply schema migration & generate Prisma Client:**
    ```bash
    npx prisma validate
    npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/202611300001_production_integrity_hardening/migration.sql
    npx prisma generate
    ```
-4. **Optional idempotent dev seed (never runs in production)**:
+4. **Optional idempotent dev seed (strictly disabled in production):**
    ```bash
    ALLOW_DEV_SEED=true npm run db:seed
    ```
-5. **Start the server**:
+5. **Start the development server:**
    ```bash
    npm run dev
    ```
 
 ---
 
-## 3. Running Tests, Lint & Build
+## 4. Running Tests, Lint & Production Build
+
+All tests are written in JavaScript (`.test.js`) and executed via `tsx --tsconfig jsconfig.json` to resolve `@/` path aliases.
 
 ```bash
-# Run all 12 automated verification suites (offline deterministic mock mode)
+# Linux / macOS
 USE_MOCKS=true npm test
 
-# Build & lint checks
+# Windows PowerShell
+$env:USE_MOCKS="true"; npm test
+
+# Individual phase suites
+npm run test:phase0    # DB & RBAC security + registration sandboxing
+npm run test:phase1    # SSRF guard, distributed rate limiter, upload magic-bytes
+npm run test:phase2    # Article scraping, language detection, embeddings
+npm run test:phase3    # Multi-source evidence gathering & lookalike blocking
+npm run test:phase4    # Perceptual hashing, EXIF GPS redaction, OCR
+npm run test:phase5    # Deterministic scoring & judgement aggregation
+npm run test:phase6    # Reviewer queue, evidence gates & concurrency conflict
+npm run test:phase7    # Semantic duplicate detection & jurisdiction guards
+npm run test:phase8    # Multilingual i18n & live analytics metrics
+
+# Lint & Build verification
 npm run lint
 npm run build
 ```
 
-Detailed test suites cover RBAC/registration (`rbac.test.js`), submission validation (`submissions.test.js`), extraction (`claim-extraction.test.js`), evidence gathering (`evidence-gathering.test.js`), image analysis (`image-analysis.test.js`), scoring (`scoring-judgement.test.js`), human review concurrency & evidence gates (`human-review.test.js`), duplicate detection (`duplicate-claims.test.js`), analytics/i18n (`analytics-multilingual.test.js`), API authorization/non-leakage (`authorization-security.test.js`), real provenance/scoring reconciliation (`evidence-provenance.test.js`), and durable jobs/storage/SSRF (`pipeline-storage-ssrf.test.js`).
+Additional security/provenance suites included in `npm test`:
+- `tests/authorization-security.test.js` — endpoint RBAC, non-leaking cross-citizen isolation, pipeline retry restrictions, production fail-closed checks
+- `tests/evidence-provenance.test.js` — live retrieval SHA-256 hashing, lookalike rejection, unretrieved-snippet neutralization, ID validation & conservative score reconciliation
+- `tests/pipeline-storage-ssrf.test.js` — DNS rebinding/redirect-loop SSRF, private object storage upload/read/cleanup, PostgreSQL rate limiter, durable job backoff & `DEAD_LETTER`
 
 ---
 
-## 4. Deployment Configuration (Vercel + Supabase)
+## 5. Deployment Configuration (Vercel + Supabase)
 
-Set these environment variables in Vercel before production deployment:
-- `DATABASE_URL` & `DIRECT_URL` (Supabase pooler + direct URL)
-- `AUTH_SECRET` (required, minimum 32 random chars; production fails closed without it)
-- `AUTH_TRUST_HOST="true"`
-- `USE_MOCKS="false"` (production rejects `USE_MOCKS=true`)
-- `GEMINI_API_KEY`, `SEARCH_API_KEY`, `GOOGLE_FACTCHECK_API_KEY`
-- `STORAGE_URL`, `STORAGE_KEY`, `STORAGE_BUCKET` (private Supabase Storage bucket for binary image uploads)
-- Optional: `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN` (defaults cleanly to shared Supabase PostgreSQL `RateLimitBucket`), `INNGEST_EVENT_KEY`, `CRON_SECRET`
+Configure all 17 variables from `.env.example` in **Vercel → Project → Settings → Environment Variables** for both **Production** and **Preview**:
+
+- `DATABASE_URL`, `DIRECT_URL`
+- `AUTH_SECRET` (>= 32 chars random secret; runtime fails closed if missing), `AUTH_TRUST_HOST="true"`
+- `NEXTAUTH_URL="https://satyavote-ai.vercel.app"`, `NEXT_PUBLIC_APP_URL="https://satyavote-ai.vercel.app"`
+- `AI_PROVIDER="gemini"`, `GEMINI_API_KEY`
+- `GOOGLE_FACTCHECK_API_KEY`, `SEARCH_PROVIDER="tavily"`, `SEARCH_API_KEY`, `REVERSE_IMAGE_API_KEY`
+- `STORAGE_BUCKET="submission-images"`, `STORAGE_URL="https://<project-ref>.supabase.co"`, `STORAGE_KEY` *(Supabase `service_role` / `sb_secret_` server key)*
+- `CRON_SECRET` *(64-char random secret protecting `POST /api/pipeline/worker`)*
+- `USE_MOCKS="false"` *(production rejects `USE_MOCKS=true`)*
+
+`vercel.json` automatically runs `prisma generate && next build` and applies security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`).
 
 ---
 
-## 5. Known Limitations & Architecture Docs
+## 6. Architecture Docs & Limitations
 
-- See [`docs/architecture.md`](docs/architecture.md) for the complete system diagram, **API Authorization Matrix**, evidence provenance flow, durable job lifecycle, and SQL rollback steps.
-- See [`docs/security-review.md`](docs/security-review.md) for security controls and explicit limitations (including absence of AV binary scanning and reliance on configured object storage / API keys for live binary uploads and reverse-image lookups).
-- See [`docs/evaluation-report.md`](docs/evaluation-report.md) for benchmark scope vs live evaluation caveats.
+- **Architecture, API Auth Matrix, Provenance & Rollback:** [`docs/architecture.md`](docs/architecture.md)
+- **Security Audit & Limitations:** [`docs/security-review.md`](docs/security-review.md)
+- **Evaluation Methodology & Benchmark Scope:** [`docs/evaluation-report.md`](docs/evaluation-report.md)

@@ -69,7 +69,7 @@ export async function GET(req) {
       orderBy = { publishedAt: "asc" };
     }
 
-    const isCardView = view === "card";
+    const isCardView = view === "card" || view === "summary";
     const evidenceSelect = isCardView
       ? {
           id: true,

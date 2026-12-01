@@ -11,12 +11,11 @@ export function Navbar({ user }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const isLoginPage = pathname === "/login";
 
-  // Navigation bar links: Home, Public Claims, Analytics & Trends, Methodology
+  // Navigation bar links: Home, Public Claims, Analytics & Trends
   const navLinks = [
     { href: "/", label: "Home" },
     { href: "/claims", label: "Public Claims" },
     { href: "/analytics", label: "Analytics & Trends" },
-    { href: "/methodology", label: "Methodology" },
   ];
 
   return (
@@ -38,12 +37,13 @@ export function Navbar({ user }) {
         {/* Center: Navigation Links */}
         <nav className="hidden md:flex items-center gap-1 text-xs">
           {navLinks.map((link) => {
-            const isActive = pathname === link.href;
+            const isActive =
+              link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);
             return (
               <Link
                 key={link.href}
                 href={link.href}
-                className={`px-3 py-1.5 rounded-md transition-colors ${
+                className={`px-3 py-1.5 rounded-md transition-all duration-200 ${
                   isActive
                     ? "text-[#F1F0E8] bg-[#2D332C] font-semibold border border-[#454D3E]"
                     : "text-[#B9BBAF] hover:text-[#F1F0E8] hover:bg-[#252A24] font-medium"
@@ -58,8 +58,8 @@ export function Navbar({ user }) {
           {user?.role === "SUBMITTER" && (
             <Link
               href="/dashboard"
-              className={`px-3 py-1.5 rounded-md transition-colors flex items-center gap-1.5 ${
-                pathname.startsWith("/dashboard")
+              className={`px-3 py-1.5 rounded-md transition-all duration-200 flex items-center gap-1.5 ${
+                pathname.startsWith("/dashboard") || pathname.startsWith("/submit")
                   ? "text-[#F1F0E8] bg-[#2D332C] font-semibold border border-[#454D3E]"
                   : "text-[#A3D995] hover:text-[#F1F0E8] hover:bg-[#252A24] font-medium"
               }`}
@@ -73,7 +73,7 @@ export function Navbar({ user }) {
           {user?.role === "REVIEWER" && (
             <Link
               href="/reviewer"
-              className={`px-3 py-1.5 rounded-md transition-colors ${
+              className={`px-3 py-1.5 rounded-md transition-all duration-200 ${
                 pathname.startsWith("/reviewer")
                   ? "text-[#F1F0E8] bg-[#2D332C] font-semibold border border-[#454D3E]"
                   : "text-[#A3D995] hover:text-[#F1F0E8] hover:bg-[#252A24] font-medium"
@@ -141,7 +141,8 @@ export function Navbar({ user }) {
       {mobileMenuOpen && (
         <div className="md:hidden border-t border-[#454D3E] bg-[#22271F] px-4 pt-3 pb-4 space-y-1">
           {navLinks.map((link) => {
-            const isActive = pathname === link.href;
+            const isActive =
+              link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);
             return (
               <Link
                 key={link.href}
@@ -162,7 +163,11 @@ export function Navbar({ user }) {
             <Link
               href="/dashboard"
               onClick={() => setMobileMenuOpen(false)}
-              className="block px-3 py-2 rounded-md text-xs text-[#A3D995] hover:bg-[#252A24] font-medium"
+              className={`block px-3 py-2 rounded-md text-xs font-medium ${
+                pathname.startsWith("/dashboard") || pathname.startsWith("/submit")
+                  ? "text-[#F1F0E8] bg-[#2D332C] font-semibold border border-[#454D3E]"
+                  : "text-[#A3D995] hover:bg-[#252A24]"
+              }`}
             >
               Dashboard
             </Link>
@@ -172,7 +177,11 @@ export function Navbar({ user }) {
             <Link
               href="/reviewer"
               onClick={() => setMobileMenuOpen(false)}
-              className="block px-3 py-2 rounded-md text-xs text-[#A3D995] hover:bg-[#252A24] font-medium"
+              className={`block px-3 py-2 rounded-md text-xs font-medium ${
+                pathname.startsWith("/reviewer")
+                  ? "text-[#F1F0E8] bg-[#2D332C] font-semibold border border-[#454D3E]"
+                  : "text-[#A3D995] hover:bg-[#252A24]"
+              }`}
             >
               Review Queue
             </Link>

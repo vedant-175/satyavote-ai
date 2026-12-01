@@ -1,18 +1,23 @@
 {
-  "name": "satyavote-ai",
-  "version": "1.0.0",
+  "name": "election-verification-platform",
+  "version": "0.1.0",
   "private": true,
-  "type": "module",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node tests/rbac.test.js && node tests/submissions.test.js && node tests/analysis.test.js && node tests/reviewer.test.js",
-    "test:module1": "node tests/rbac.test.js",
-    "test:module2": "node tests/submissions.test.js",
-    "test:module3": "node tests/analysis.test.js",
-    "test:module4": "node tests/reviewer.test.js",
+    "test": "tsx --tsconfig jsconfig.json tests/rbac.test.js && tsx --tsconfig jsconfig.json tests/submissions.test.js && tsx --tsconfig jsconfig.json tests/claim-extraction.test.js && tsx --tsconfig jsconfig.json tests/evidence-gathering.test.js && tsx --tsconfig jsconfig.json tests/image-analysis.test.js && tsx --tsconfig jsconfig.json tests/scoring-judgement.test.js && tsx --tsconfig jsconfig.json tests/human-review.test.js && tsx --tsconfig jsconfig.json tests/duplicate-claims.test.js && tsx --tsconfig jsconfig.json tests/analytics-multilingual.test.js && tsx --tsconfig jsconfig.json tests/authorization-security.test.js && tsx --tsconfig jsconfig.json tests/evidence-provenance.test.js && tsx --tsconfig jsconfig.json tests/pipeline-storage-ssrf.test.js && tsx --tsconfig jsconfig.json tests/verification-v2.test.js && tsx --tsconfig jsconfig.json tests/duplicate-community-support.test.js",
+    "test:v2": "tsx --tsconfig jsconfig.json tests/verification-v2.test.js",
+    "test:phase0": "tsx --tsconfig jsconfig.json tests/rbac.test.js",
+    "test:phase1": "tsx --tsconfig jsconfig.json tests/submissions.test.js",
+    "test:phase2": "tsx --tsconfig jsconfig.json tests/claim-extraction.test.js",
+    "test:phase3": "tsx --tsconfig jsconfig.json tests/evidence-gathering.test.js",
+    "test:phase4": "tsx --tsconfig jsconfig.json tests/image-analysis.test.js",
+    "test:phase5": "tsx --tsconfig jsconfig.json tests/scoring-judgement.test.js",
+    "test:phase6": "tsx --tsconfig jsconfig.json tests/human-review.test.js",
+    "test:phase7": "tsx --tsconfig jsconfig.json tests/duplicate-claims.test.js",
+    "test:phase8": "tsx --tsconfig jsconfig.json tests/analytics-multilingual.test.js",
     "db:seed": "node prisma/seed.js",
     "db:push": "prisma db push",
     "postinstall": "prisma generate"
@@ -23,6 +28,7 @@
   "dependencies": {
     "@prisma/client": "^6.19.3",
     "bcryptjs": "^3.0.3",
+    "cheerio": "^1.2.0",
     "clsx": "^2.1.1",
     "lucide-react": "^1.61.0",
     "next": "16.4.5",
@@ -30,14 +36,20 @@
     "prisma": "^6.19.3",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "recharts": "^3.11.3",
+    "recharts": "^3.10.1",
     "tailwind-merge": "^3.7.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.5",
-    "tailwindcss": "^4"
+    "tailwindcss": "^4",
+    "tsx": "^4.23.15",
+    "typescript": "^5"
   }
 }

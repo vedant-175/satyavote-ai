@@ -1,70 +1,101 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
 import bcrypt from "bcryptjs";
+import { z } from "zod";
+import { prisma } from "@/lib/db/prisma";
+import {
+  checkRateLimit,
+  getClientIp,
+  RATE_LIMIT_POLICIES,
+  buildRateLimitErrorResponse,
+} from "@/lib/security/rate-limit";
 
+const registerSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, "Full name must be at least 2 characters.")
+      .max(80, "Name cannot exceed 80 characters."),
+    email: z
+      .string()
+      .trim()
+      .email("Please enter a valid email address.")
+      .max(120, "Email address is too long."),
+    password: z
+      .string()
+      .min(8, "Password must be at least 8 characters long.")
+      .max(72, "Password cannot exceed 72 characters.")
+      .regex(/[A-Za-z]/, "Password must include at least one letter.")
+      .regex(/[0-9]/, "Password must include at least one number."),
+    confirmPassword: z.string().optional(),
+  })
+  .refine(
+    (data) => data.confirmPassword === undefined || data.password === data.confirmPassword,
+    {
+      message: "Passwords do not match.",
+      path: ["confirmPassword"],
+    }
+  );
+
+/**
+ * POST /api/auth/register
+ * Registers a new citizen user account with strict SUBMITTER role sandboxing.
+ * Privileged roles (REVIEWER) can never be self-assigned.
+ */
 export async function POST(req) {
   try {
+    const clientIp = getClientIp(req);
+    const rateLimit = await checkRateLimit(`register:${clientIp}`, RATE_LIMIT_POLICIES.REGISTER);
+
+    if (!rateLimit.success) {
+      return buildRateLimitErrorResponse(
+        NextResponse,
+        rateLimit,
+        "Too many registration attempts. Please try again shortly."
+      );
+    }
+
     const body = await req.json().catch(() => null);
+    const parsed = registerSchema.safeParse(body);
 
-    if (!body) {
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "Invalid request payload." },
+        {
+          error: {
+            code: "VALIDATION_ERROR",
+            message: parsed.error.issues[0]?.message || "Invalid registration details.",
+            details: parsed.error.flatten().fieldErrors,
+          },
+        },
         { status: 400 }
       );
     }
 
-    const { name, email, password, confirmPassword } = body;
+    const normalizedEmail = parsed.data.email.toLowerCase();
 
-    // 1. Validation
-    if (!name || typeof name !== "string" || name.trim().length < 2) {
-      return NextResponse.json(
-        { error: "Please enter your full name (at least 2 characters)." },
-        { status: 400 }
-      );
-    }
-
-    if (!email || typeof email !== "string" || !email.includes("@")) {
-      return NextResponse.json(
-        { error: "Please provide a valid email address." },
-        { status: 400 }
-      );
-    }
-
-    if (!password || typeof password !== "string" || password.length < 6) {
-      return NextResponse.json(
-        { error: "Password must be at least 6 characters long." },
-        { status: 400 }
-      );
-    }
-
-    if (password !== confirmPassword) {
-      return NextResponse.json(
-        { error: "Passwords do not match." },
-        { status: 400 }
-      );
-    }
-
-    const normalizedEmail = email.toLowerCase().trim();
-
-    // 2. Check if user already exists
-    const existingUser = await prisma.user.findUnique({
+    const existing = await prisma.user.findUnique({
       where: { email: normalizedEmail },
+      select: { id: true },
     });
 
-    if (existingUser) {
+    if (existing) {
       return NextResponse.json(
-        { error: "An account with this email address already exists." },
+        {
+          error: {
+            code: "EMAIL_EXISTS",
+            message: "An account with this email address already exists.",
+          },
+        },
         { status: 409 }
       );
     }
 
-    // 3. Hash password with bcrypt
-    const passwordHash = await bcrypt.hash(password, 10);
+    const passwordHash = await bcrypt.hash(parsed.data.password, 10);
 
-    // 4. Create user with SUBMITTER role only
-    const user = await prisma.user.create({
+    // Explicitly hardcode role to SUBMITTER regardless of any client input
+    const createdUser = await prisma.user.create({
       data: {
-        name: name.trim(),
+        name: parsed.data.name,
         email: normalizedEmail,
         passwordHash,
         role: "SUBMITTER",
@@ -78,18 +109,38 @@ export async function POST(req) {
       },
     });
 
+    await prisma.auditLog.create({
+      data: {
+        actorType: "USER",
+        actorId: createdUser.id,
+        event: "USER_REGISTERED",
+        entity: "User",
+        entityId: createdUser.id,
+        metadata: {
+          role: "SUBMITTER",
+          ip: clientIp,
+          timestamp: new Date().toISOString(),
+        },
+      },
+    });
+
     return NextResponse.json(
       {
         status: "success",
         message: "Account created successfully. You can now sign in.",
-        user,
+        data: { user: createdUser },
       },
       { status: 201 }
     );
   } catch (error) {
-    console.error("Error in POST /api/auth/register:", error);
+    console.error("Unhandled error in POST /api/auth/register:", error);
     return NextResponse.json(
-      { error: "An unexpected error occurred during registration. Please try again." },
+      {
+        error: {
+          code: "INTERNAL_ERROR",
+          message: "Unable to create account right now. Please try again later.",
+        },
+      },
       { status: 500 }
     );
   }

@@ -24,7 +24,9 @@ import {
   Tag,
   Copy,
   Check,
+  GitMerge,
 } from "lucide-react";
+import { CommunitySupportButton } from "@/components/claims/CommunitySupportButton";
 
 const PIPELINE_STEPS = [
   {
@@ -219,14 +221,12 @@ export function ResultClient({ id, initialData, initialError = null }) {
   };
 
   const getLanguageLabel = (code) => {
-    switch (code) {
-      case "hi":
-        return "हिन्दी (Hindi)";
-      case "pa":
-        return "ਪੰਜਾਬੀ (Punjabi)";
+    switch ((code || "").toLowerCase()) {
       case "en":
-      default:
+      case "":
         return "English";
+      default:
+        return `${String(code).toUpperCase()} (English-Normalized)`;
     }
   };
 
@@ -234,6 +234,11 @@ export function ResultClient({ id, initialData, initialError = null }) {
   const isLinkOrImage = data.type === "LINK" || data.type === "IMAGE";
   const separateContextNotes = isLinkOrImage ? data.rawText : null;
   const primaryTextContent = !isLinkOrImage ? data.rawText : null;
+  const imageSrc = data.imageAccessUrl || data.imageUrl || null;
+  const rejectionReason =
+    data.rejectionReason ||
+    data.pipelineRuns?.find((r) => r.status === "FAILED" && r.error)?.error ||
+    null;
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full space-y-8 text-[#F1F0E8]">
@@ -508,7 +513,8 @@ export function ResultClient({ id, initialData, initialError = null }) {
                 {data.status === "ESCALATED" &&
                   "Claim escalated to senior review for jurisdiction resolution or secondary evidence inspection."}
                 {data.status === "REJECTED" &&
-                  "This submission does not meet verification guidelines or was marked duplicate."}
+                  (rejectionReason ||
+                    "This submission does not meet verification guidelines or was marked duplicate.")}
               </span>
             </div>
           </div>
@@ -586,7 +592,7 @@ export function ResultClient({ id, initialData, initialError = null }) {
         )}
 
         {/* Submitted Image Asset */}
-        {data.imageUrl && (
+        {imageSrc && (
           <div className="space-y-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[#B9BBAF] font-mono block">
               Submitted Election Graphic / Flyer:
@@ -594,7 +600,7 @@ export function ResultClient({ id, initialData, initialError = null }) {
             <div className="rounded-xl bg-[#1C211C] border border-[#454D3E] p-3 flex flex-col items-center justify-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={data.imageUrl}
+                src={imageSrc}
                 alt="Submitted election flyer"
                 className="max-h-80 object-contain rounded-lg"
               />
@@ -751,18 +757,74 @@ export function ResultClient({ id, initialData, initialError = null }) {
           </div>
 
           <span className="text-xs text-[#B9BBAF] font-mono">
-            {data.claims.length === 0 ? "Awaiting Claim Extraction" : `${data.claims.length} Extracted Claim(s)`}
+            {data.linkedDuplicate?.canonicalClaim
+              ? "Linked to Canonical Claim"
+              : isRejected
+              ? "Rejected by Intake Policy"
+              : data.claims.length === 0
+              ? "Awaiting Claim Extraction"
+              : `${data.claims.length} Extracted Claim(s)`}
           </span>
         </div>
 
         {data.claims.length === 0 ? (
-          <div className="p-10 text-center bg-[#1C211C] border border-[#454D3E] rounded-xl text-xs text-[#B9BBAF] space-y-2.5">
-            <Clock className="w-8 h-8 text-[#B9BBAF] mx-auto animate-pulse" />
-            <p className="font-semibold text-sm text-[#F1F0E8]">Claim Extraction in Progress</p>
-            <p className="text-xs text-[#B9BBAF] max-w-md mx-auto leading-relaxed">
-              The automated intake pipeline is currently parsing the content, decomposing compound statements into atomic claims, and querying authoritative repositories.
-            </p>
-          </div>
+          data.linkedDuplicate?.canonicalClaim ? (
+            <div className="p-6 rounded-xl bg-[#1C211C] border border-[#384E34] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#86BF78] flex items-center gap-1.5">
+                  <GitMerge className="w-4 h-4 text-[#86BF78]" />
+                  <span>Linked to Existing Canonical Election Claim</span>
+                </span>
+                <span className="text-[11px] font-mono px-2.5 py-0.5 rounded bg-[#252A24] border border-[#454D3E] text-[#F1F0E8]">
+                  {data.linkedDuplicate.canonicalClaim.finalVerdict
+                    ? `OFFICIAL VERDICT: ${data.linkedDuplicate.canonicalClaim.finalVerdict}`
+                    : `AI PRELIMINARY: ${data.linkedDuplicate.canonicalClaim.aiVerdict}`}
+                </span>
+              </div>
+
+              <p className="text-base sm:text-lg font-serif text-[#F1F0E8] border-l-3 border-[#788766] pl-3.5 leading-relaxed">
+                &ldquo;{data.linkedDuplicate.canonicalClaim.text}&rdquo;
+              </p>
+
+              {data.linkedDuplicate.matchReason && (
+                <p className="text-xs text-[#B9BBAF] leading-relaxed">
+                  <strong className="text-[#F1F0E8]">Match rationale:</strong>{" "}
+                  {data.linkedDuplicate.matchReason}
+                </p>
+              )}
+
+              <div className="pt-2 border-t border-[#454D3E] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <CommunitySupportButton
+                  claimId={data.linkedDuplicate.canonicalClaim.id}
+                  initialSupportCount={data.linkedDuplicate.canonicalClaim.supportCount || 0}
+                />
+                <Link
+                  href={`/claims/${data.linkedDuplicate.canonicalClaim.id}`}
+                  className="px-4 py-2 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-xs font-semibold inline-flex items-center gap-1.5 self-start sm:self-auto transition-colors"
+                >
+                  <span>View Canonical Claim Details</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            </div>
+          ) : isRejected ? (
+            <div className="p-8 text-center bg-[#281515] border border-[#991B1B]/60 rounded-xl text-xs text-[#F0C0C0] space-y-2.5">
+              <AlertCircle className="w-8 h-8 text-[#F87171] mx-auto" />
+              <p className="font-semibold text-sm text-[#F1F0E8]">Submission Could Not Enter Verification</p>
+              <p className="text-xs max-w-lg mx-auto leading-relaxed">
+                {rejectionReason ||
+                  "Only English-language claims directly related to elections, voting rules, candidates, parties, or Election Commission announcements can be processed."}
+              </p>
+            </div>
+          ) : (
+            <div className="p-10 text-center bg-[#1C211C] border border-[#454D3E] rounded-xl text-xs text-[#B9BBAF] space-y-2.5">
+              <Clock className="w-8 h-8 text-[#B9BBAF] mx-auto animate-pulse" />
+              <p className="font-semibold text-sm text-[#F1F0E8]">Claim Extraction in Progress</p>
+              <p className="text-xs text-[#B9BBAF] max-w-md mx-auto leading-relaxed">
+                The automated intake pipeline is currently parsing the content, decomposing compound statements into atomic claims, and querying authoritative repositories.
+              </p>
+            </div>
+          )
         ) : (
           <div className="space-y-6">
             {data.claims.map((claim, claimIdx) => (
@@ -837,13 +899,24 @@ export function ResultClient({ id, initialData, initialError = null }) {
                 </div>
 
                 {/* Claim Statement Heading */}
-                <div className="py-1">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#B9BBAF] block mb-1">
-                    Asserted Claim Statement:
-                  </span>
-                  <p className="text-base sm:text-lg font-semibold text-[#F1F0E8] leading-relaxed border-l-3 border-[#788766] pl-3.5 my-1 font-serif">
-                    "{claim.text}"
-                  </p>
+                <div className="py-1 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div>
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-[#B9BBAF] block mb-1">
+                      Asserted Claim Statement:
+                    </span>
+                    <p className="text-base sm:text-lg font-semibold text-[#F1F0E8] leading-relaxed border-l-3 border-[#788766] pl-3.5 my-1 font-serif">
+                      "{claim.text}"
+                    </p>
+                  </div>
+                  {claim.checkable && (
+                    <div className="shrink-0 pt-1">
+                      <CommunitySupportButton
+                        claimId={claim.id}
+                        initialSupportCount={claim.supportCount || 0}
+                        compact
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {/* Similar Claim Match Banner */}
@@ -894,6 +967,30 @@ export function ResultClient({ id, initialData, initialError = null }) {
                     <p className="text-xs text-[#B9BBAF] leading-relaxed pl-5">
                       {claim.aiReasoning}
                     </p>
+                  </div>
+                )}
+
+                {/* V2.1 Evidence Calibration & Limitations Disclosure */}
+                {(claim.v2Metadata?.confidenceMeta?.calibrationReason ||
+                  (claim.v2Metadata?.limitations && claim.v2Metadata.limitations.length > 0)) && (
+                  <div className="rounded-lg bg-[#252A24] border border-[#454D3E] p-3.5 text-xs text-[#B9BBAF] space-y-1.5">
+                    {claim.v2Metadata?.confidenceMeta?.calibrationReason && (
+                      <div>
+                        <span className="font-mono text-[10px] uppercase text-[#86BF78] font-semibold mr-2">
+                          Evidence Calibration:
+                        </span>
+                        <span>{claim.v2Metadata.confidenceMeta.calibrationReason}</span>
+                      </div>
+                    )}
+                    {Array.isArray(claim.v2Metadata?.limitations) &&
+                      claim.v2Metadata.limitations.length > 0 && (
+                        <div className="text-[11px]">
+                          <span className="font-mono text-[10px] uppercase text-[#E5A963] font-semibold mr-2">
+                            Limitations:
+                          </span>
+                          <span>{claim.v2Metadata.limitations.join(" • ")}</span>
+                        </div>
+                      )}
                   </div>
                 )}
 

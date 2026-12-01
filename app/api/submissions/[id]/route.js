@@ -1,49 +1,40 @@
-import { NextResponse } from "next/server";
-import { getSubmissionResultById } from "@/lib/submissions/service";
+import { NextResponse, after } from "next/server";
+import { getCurrentUser } from "@/lib/security/rbac";
+import { processPipelineJob } from "@/lib/pipeline/queue";
+import { getAuthorizedSubmissionDetail } from "@/lib/submissions/service";
 
+export const maxDuration = 60;
+
+/**
+ * GET /api/submissions/[id]
+ * Strictly authorized submission detail endpoint delegating to getAuthorizedSubmissionDetail.
+ */
 export async function GET(_req, { params }) {
   try {
     const { id } = await params;
+    const user = await getCurrentUser();
 
-    if (!id || typeof id !== "string") {
-      return NextResponse.json(
-        {
-          error: {
-            code: "BAD_REQUEST",
-            message: "Missing or invalid submission ID.",
-          },
-        },
-        { status: 400 }
-      );
-    }
-
-    const submission = await getSubmissionResultById(id);
-
-    if (!submission) {
-      return NextResponse.json(
-        {
-          error: {
-            code: "NOT_FOUND",
-            message: `Submission with ID '${id}' was not found.`,
-          },
-        },
-        { status: 404 }
-      );
-    }
-
-    return NextResponse.json({
-      status: "success",
-      data: submission,
+    const result = await getAuthorizedSubmissionDetail({
+      id,
+      user,
+      onScheduleRecovery: (jobId) => {
+        try {
+          after(() => processPipelineJob(jobId).catch(() => {}));
+        } catch {
+          // Ignore outside Next request scope
+        }
+      },
     });
+
+    if (result.error) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+
+    return NextResponse.json({ status: "success", data: result.data }, { status: 200 });
   } catch (error) {
     console.error("Error in GET /api/submissions/[id]:", error);
     return NextResponse.json(
-      {
-        error: {
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Failed to fetch submission details.",
-        },
-      },
+      { error: { code: "INTERNAL_ERROR", message: "Failed to fetch submission details." } },
       { status: 500 }
     );
   }

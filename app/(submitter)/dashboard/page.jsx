@@ -1,22 +1,22 @@
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
+import { getCurrentUser } from "@/lib/security/rbac";
 import { getSubmitterSubmissions } from "@/lib/submitter/service";
 import { DashboardClient } from "./dashboard-client";
 
 export const dynamic = "force-dynamic";
 
 export default async function SubmitterDashboardPage() {
-  const session = await auth();
+  const user = await getCurrentUser();
 
-  if (!session?.user?.id) {
+  if (!user) {
     redirect("/login?callbackUrl=/dashboard");
   }
 
-  if (session.user.role !== "SUBMITTER" && session.user.role !== "ADMIN") {
+  if (user.role !== "SUBMITTER") {
     redirect("/reviewer");
   }
 
-  const initialData = await getSubmitterSubmissions(session.user.id);
+  const initialData = await getSubmitterSubmissions(user.id);
 
   return <DashboardClient initialData={initialData} />;
 }

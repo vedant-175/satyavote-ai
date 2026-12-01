@@ -260,14 +260,24 @@ export function PublicClaimsClient({
                 key={claim.id}
                 className="p-5 sm:p-6 hover:bg-[#2A3029] transition-colors duration-200 space-y-3"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={`px-2.5 py-0.5 rounded text-xs font-semibold border ${getVerdictBadgeStyle(
-                      claim.finalVerdict
-                    )}`}
-                  >
-                    {getVerdictLabel(claim.finalVerdict)}
-                  </span>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span
+                      className={`px-2.5 py-0.5 rounded text-xs font-semibold border ${getVerdictBadgeStyle(
+                        claim.finalVerdict
+                      )}`}
+                    >
+                      {getVerdictLabel(claim.finalVerdict)}
+                    </span>
+                    {claim.repeatCount > 1 && (
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#331C1C] text-[#F08C8C] border border-[#5E2B2B]">
+                        Viral ({claim.repeatCount}x)
+                      </span>
+                    )}
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1C211C] text-[#A3D995] border border-[#454D3E]">
+                      +{claim.supportCount || 0} Support
+                    </span>
+                  </div>
                   <time
                     dateTime={claim.publishedAt}
                     className="text-xs text-[#B9BBAF] font-mono"

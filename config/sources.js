@@ -53,6 +53,27 @@ export const OFFICIAL_ELECTION_DOMAINS = [
     notes: "State election authority for Bihar.",
     officialFor: "Bihar State Elections",
   },
+  {
+    domain: "sci.gov.in",
+    name: "Supreme Court of India",
+    tier: "OFFICIAL",
+    notes: "Apex constitutional court orders and electoral law judgements.",
+    officialFor: "Indian Judiciary / Electoral Law",
+  },
+  {
+    domain: "egazette.gov.in",
+    name: "The Gazette of India",
+    tier: "OFFICIAL",
+    notes: "Official statutory gazette notifications.",
+    officialFor: "Government of India Statutory Notifications",
+  },
+  {
+    domain: "indiacode.nic.in",
+    name: "India Code Statutory Repository",
+    tier: "OFFICIAL",
+    notes: "Official repository of Representation of the People Act and election laws.",
+    officialFor: "Indian Election Statutes",
+  },
 ];
 
 export const CREDIBLE_FACTCHECKERS = [
@@ -205,24 +226,34 @@ function levenshteinDistance(a, b) {
 }
 
 /**
- * Detects deceptive or typosquatted domains pretending to be official election websites
+ * Detects deceptive, lookalike, or impersonating domains pretending to be official election websites
+ * (e.g., eci-gov-in.example.com, eci.gov.in.attacker.example, fakepib.in).
  */
 export function detectLookalikeDomain(domainOrUrl) {
   const domain = extractDomain(domainOrUrl);
   const officialTargets = ["eci.gov.in", "pib.gov.in", "ceodelhi.gov.in", "ceopunjab.gov.in"];
 
   for (const official of officialTargets) {
-    if (domain === official) {
+    if (domain === official || domain.endsWith(`.${official}`)) {
       return { isSuspicious: false };
     }
 
     const officialBase = official.replace(".gov.in", "");
 
-    if (domain.includes(`${officialBase}-`) || domain.includes(`-${officialBase}`)) {
+    // Substring impersonation such as eci.gov.in.attacker.example or eci-gov-in.example.com
+    if (
+      domain.includes(official) ||
+      domain.includes(official.replace(/\./g, "-")) ||
+      domain.includes(`${officialBase}-`) ||
+      domain.includes(`-${officialBase}`) ||
+      (/(^|[-.])(fake|real|official|alt|my|verify)?(eci|pib)(verify|news|gov|in)?\b/i.test(domain) &&
+        !domain.endsWith(".gov.in") &&
+        !domain.endsWith(".nic.in"))
+    ) {
       return {
         isSuspicious: true,
         impersonatingDomain: official,
-        reason: `Deceptive hyphenated domain imitating official authority '${official}'.`,
+        reason: `Deceptive domain '${domain}' imitating official authority '${official}'.`,
       };
     }
 
@@ -249,4 +280,26 @@ export function detectLookalikeDomain(domainOrUrl) {
   }
 
   return { isSuspicious: false };
+}
+
+/**
+ * Strictly checks whether a URL belongs to one of the expected publisher hostnames (exact or direct subdomain).
+ */
+export function verifyPublisherHostname(urlOrHost, allowedDomains = []) {
+  const hostname = extractDomain(urlOrHost);
+  if (!hostname) return { valid: false, hostname: "", reason: "Empty hostname." };
+
+  const lookalike = detectLookalikeDomain(hostname);
+  if (lookalike.isSuspicious) {
+    return { valid: false, hostname, reason: lookalike.reason };
+  }
+
+  const matched = allowedDomains.some((d) => {
+    const clean = d.toLowerCase();
+    return hostname === clean || hostname.endsWith(`.${clean}`);
+  });
+
+  return matched
+    ? { valid: true, hostname }
+    : { valid: false, hostname, reason: `Hostname '${hostname}' does not match expected publisher domain.` };
 }

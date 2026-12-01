@@ -1,17 +1,17 @@
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
+import { getCurrentUser } from "@/lib/security/rbac";
 import { SubmitClient } from "./submit-client";
 
 export const dynamic = "force-dynamic";
 
 export default async function SubmitPage() {
-  const session = await auth();
+  const user = await getCurrentUser();
 
-  if (!session?.user) {
+  if (!user) {
     redirect("/login?callbackUrl=/submit");
   }
 
-  if (session.user.role === "REVIEWER") {
+  if (user.role === "REVIEWER") {
     redirect("/reviewer");
   }
 

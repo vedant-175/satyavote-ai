@@ -9,6 +9,11 @@ import {
   ArrowRight,
   Flame,
   AlertTriangle,
+  GitMerge,
+  ThumbsUp,
+  Unlink2,
+  XCircle,
+  ExternalLink,
 } from "lucide-react";
 
 export function ReviewerQueueClient({
@@ -28,6 +33,77 @@ export function ReviewerQueueClient({
   const isFirstRender = useRef(true);
 
   const [adjudicatingId, setAdjudicatingId] = useState(null);
+
+  // Duplicate Review & Community Support Watch State
+  const [workspaceTab, setWorkspaceTab] = useState("QUEUE");
+  const [duplicates, setDuplicates] = useState([]);
+  const [supportAlerts, setSupportAlerts] = useState([]);
+  const [dupStatusFilter, setDupStatusFilter] = useState("ALL");
+  const [dupLoading, setDupLoading] = useState(false);
+  const [dupError, setDupError] = useState(null);
+  const [resolvingDupId, setResolvingDupId] = useState(null);
+  const [dupNotes, setDupNotes] = useState({});
+
+  const fetchDuplicates = useCallback(async () => {
+    setDupLoading(true);
+    try {
+      const res = await fetch(`/api/reviewer/duplicates?status=${encodeURIComponent(dupStatusFilter)}&limit=50`);
+      if (!res.ok) {
+        throw new Error("Failed to load duplicate review queue.");
+      }
+      const data = await res.json();
+      setDuplicates(data.data?.duplicates || []);
+      setSupportAlerts(data.data?.supportAlerts || []);
+      setDupError(null);
+    } catch (err) {
+      setDupError(err instanceof Error ? err.message : "Error loading duplicate matches.");
+    } finally {
+      setDupLoading(false);
+    }
+  }, [dupStatusFilter]);
+
+  useEffect(() => {
+    if (workspaceTab === "DUPLICATES") {
+      fetchDuplicates();
+    }
+  }, [workspaceTab, fetchDuplicates]);
+
+  const handleResolveDuplicate = async (duplicateId, action) => {
+    if (resolvingDupId === duplicateId) return;
+    const defaultNote =
+      action === "UNLINK"
+        ? "Unlinked from canonical claim and queued for standalone review."
+        : action === "CONFIRM"
+        ? "Confirmed proposition-level duplicate association."
+        : "Dismissed duplicate alert after manual comparison.";
+    const note = (dupNotes[duplicateId] || defaultNote).trim();
+    if (note.length < 5) {
+      alert("Please enter a resolution note of at least 5 characters.");
+      return;
+    }
+
+    setResolvingDupId(duplicateId);
+    try {
+      const res = await fetch(`/api/reviewer/duplicates/${duplicateId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, note }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(json?.error?.message || "Failed to update duplicate link.");
+        return;
+      }
+      await fetchDuplicates();
+      if (json?.data?.queuedForStandalone) {
+        fetchQueue();
+      }
+    } catch {
+      alert("Network error while updating duplicate association.");
+    } finally {
+      setResolvingDupId(null);
+    }
+  };
 
   const fetchQueue = useCallback(async () => {
     setLoading(true);
@@ -164,17 +240,50 @@ export function ReviewerQueueClient({
           </p>
         </div>
 
-        <button
-          onClick={() => fetchQueue()}
-          disabled={loading}
-          className="self-start md:self-end px-4 py-2 text-xs font-semibold rounded-lg bg-[#252A24] hover:bg-[#1C211C] text-[#F1F0E8] border border-[#454D3E] inline-flex items-center gap-1.5 transition-colors duration-200 cursor-pointer disabled:opacity-60"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-[#A3D995]" : "text-[#B9BBAF]"}`} />
-          <span>Refresh Queue</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start md:self-end">
+          <div className="inline-flex rounded-lg bg-[#1C211C] border border-[#454D3E] p-1">
+            <button
+              type="button"
+              onClick={() => setWorkspaceTab("QUEUE")}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                workspaceTab === "QUEUE"
+                  ? "bg-[#788766] text-[#F1F0E8]"
+                  : "text-[#B9BBAF] hover:text-[#F1F0E8]"
+              }`}
+            >
+              Adjudication Queue
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkspaceTab("DUPLICATES")}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                workspaceTab === "DUPLICATES"
+                  ? "bg-[#788766] text-[#F1F0E8]"
+                  : "text-[#B9BBAF] hover:text-[#F1F0E8]"
+              }`}
+            >
+              <GitMerge className="w-3.5 h-3.5" />
+              <span>Duplicate &amp; Support Watch</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => (workspaceTab === "DUPLICATES" ? fetchDuplicates() : fetchQueue())}
+            disabled={loading || dupLoading}
+            className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#252A24] hover:bg-[#1C211C] text-[#F1F0E8] border border-[#454D3E] inline-flex items-center gap-1.5 transition-colors duration-200 cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${loading || dupLoading ? "animate-spin text-[#A3D995]" : "text-[#B9BBAF]"}`}
+            />
+            <span>Refresh</span>
+          </button>
+        </div>
       </header>
 
-      {/* Real Queue Status Overview Bar (Interactive Tabs) */}
+      {workspaceTab === "QUEUE" ? (
+        <>
+          {/* Real Queue Status Overview Bar (Interactive Tabs) */}
       <section
         aria-label="Reviewer queue counts"
         className="bg-[#252A24] border border-[#454D3E] rounded-lg grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-[#454D3E]"
@@ -407,6 +516,16 @@ export function ReviewerQueueClient({
                         </span>
                       )}
 
+                      {item.supportCount > 0 && (
+                        <span
+                          title="Community +1 support indicates citizen attention priority, never proof of truth."
+                          className="text-[11px] px-2 py-0.5 rounded bg-[#1E2E1C] text-[#A3D995] border border-[#375231] inline-flex items-center gap-1 font-medium"
+                        >
+                          <ThumbsUp className="w-3 h-3" />
+                          <span>+{item.supportCount} Support</span>
+                        </span>
+                      )}
+
                       {item.submission?.imageAnalysis?.flags?.map((flag, idx) => (
                         <span
                           key={idx}
@@ -494,6 +613,202 @@ export function ReviewerQueueClient({
           </div>
         )}
       </section>
+        </>
+      ) : (
+        <section aria-label="Duplicate review and support watch" className="space-y-6">
+          {/* Suspicious +1 Support Activity Alerts */}
+          {supportAlerts.length > 0 && (
+            <div className="p-4 rounded-xl bg-[#332515] border border-[#5E4425] space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-[#F0B873]">
+                <AlertTriangle className="w-4 h-4 text-[#F0B873]" />
+                <span>Support Velocity Alerts ({supportAlerts.length})</span>
+              </div>
+              <p className="text-xs text-[#F1F0E8]/90">
+                Unusual bursts of community +1 votes were flagged for audit inspection. Community support counts never alter AI or reviewer verdicts.
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
+                {supportAlerts.map((alertItem) => (
+                  <div
+                    key={alertItem.auditId}
+                    className="p-3 rounded-lg bg-[#1C211C] border border-[#454D3E] flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div>
+                      <span className="font-mono text-[#F0B873] font-semibold">
+                        Claim #{String(alertItem.claimId).slice(0, 8)}
+                      </span>
+                      <span className="block text-[11px] text-[#B9BBAF]">
+                        {alertItem.recent10mCount} votes in 10m (total +{alertItem.supportCount})
+                      </span>
+                    </div>
+                    <Link
+                      href={`/reviewer/claim/${alertItem.claimId}`}
+                      className="text-xs font-semibold text-[#A3D995] hover:underline inline-flex items-center gap-1"
+                    >
+                      <span>Inspect</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </Link>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Filter Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#252A24] border border-[#454D3E] rounded-lg px-4 py-3 text-xs">
+            <div className="flex items-center gap-2">
+              <GitMerge className="w-4 h-4 text-[#A3D995]" />
+              <span className="font-semibold text-[#F1F0E8]">Linked &amp; Uncertain Duplicate Claims</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <label htmlFor="dup-status-filter" className="text-[#B9BBAF]">Filter Status:</label>
+              <select
+                id="dup-status-filter"
+                value={dupStatusFilter}
+                onChange={(e) => setDupStatusFilter(e.target.value)}
+                className="bg-[#1C211C] border border-[#454D3E] rounded px-2.5 py-1 text-xs text-[#F1F0E8] focus:outline-none focus:border-[#788766] cursor-pointer"
+              >
+                <option value="ALL">All Records</option>
+                <option value="NEEDS_REVIEW">Needs Review</option>
+                <option value="USER_LINKED">User Linked</option>
+                <option value="AUTO_LINKED">Auto Linked</option>
+                <option value="CONFIRMED_DUPLICATE">Confirmed Duplicate</option>
+                <option value="UNLINKED">Unlinked</option>
+                <option value="DISMISSED">Dismissed</option>
+              </select>
+            </div>
+          </div>
+
+          {dupError && (
+            <div className="p-4 rounded-lg bg-[#331C1C] border border-[#5E2B2B] text-xs text-[#F08C8C]">
+              {dupError}
+            </div>
+          )}
+
+          {dupLoading ? (
+            <div className="p-14 text-center bg-[#252A24] border border-[#454D3E] rounded-lg space-y-3">
+              <RefreshCw className="w-6 h-6 animate-spin text-[#788766] mx-auto" />
+              <p className="text-xs text-[#B9BBAF] font-mono">Loading duplicate associations...</p>
+            </div>
+          ) : duplicates.length === 0 ? (
+            <div className="p-14 text-center bg-[#252A24] border border-[#454D3E] rounded-lg text-[#B9BBAF] space-y-2">
+              <p className="text-sm font-semibold text-[#F1F0E8]">No duplicate claim records match this filter.</p>
+              <p className="text-xs text-[#B9BBAF]">
+                Submissions linked to existing canonical election claims appear here for reviewer audit or unlinking.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {duplicates.map((dup) => (
+                <article
+                  key={dup.id}
+                  className="bg-[#252A24] border border-[#454D3E] rounded-lg p-5 space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#454D3E] pb-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-2 font-mono">
+                      <span className="px-2 py-0.5 rounded bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] font-semibold">
+                        {dup.status}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#332515] border border-[#5E4425] text-[#F0B873]">
+                        {dup.matchType}
+                      </span>
+                      {dup.supportCount > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-[#1E2E1C] border border-[#375231] text-[#A3D995]">
+                          +{dup.supportCount} Support
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] font-mono text-[#B9BBAF]">
+                      Created {new Date(dup.createdAt).toLocaleDateString()}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div className="p-3.5 rounded-lg bg-[#1C211C] border border-[#454D3E] space-y-1.5">
+                      <span className="text-[10px] font-mono uppercase text-[#B9BBAF] block">
+                        Original Submission #{String(dup.originalSubmissionId).slice(0, 8)} ({dup.originalSubmission?.type || "TEXT"})
+                      </span>
+                      <p className="text-xs sm:text-sm text-[#F1F0E8] leading-relaxed">
+                        {dup.originalSubmission?.rawText || dup.originalSubmission?.url || "No raw text recorded."}
+                      </p>
+                    </div>
+
+                    <div className="p-3.5 rounded-lg bg-[#1C211C] border border-[#375231] space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-mono uppercase text-[#A3D995] block">
+                          Canonical Claim #{String(dup.canonicalClaimId).slice(0, 8)}
+                        </span>
+                        <Link
+                          href={`/reviewer/claim/${dup.canonicalClaimId}`}
+                          className="text-[11px] text-[#A3D995] hover:underline inline-flex items-center gap-1"
+                        >
+                          <span>Review Canonical</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </Link>
+                      </div>
+                      <p className="text-xs sm:text-sm font-serif text-[#F1F0E8] leading-relaxed">
+                        &ldquo;{dup.canonicalClaim?.text}&rdquo;
+                      </p>
+                    </div>
+                  </div>
+
+                  {dup.matchReason && (
+                    <p className="text-xs text-[#B9BBAF]">
+                      <strong className="text-[#F1F0E8]">Match analysis:</strong> {dup.matchReason}
+                    </p>
+                  )}
+
+                  {dup.reviewNote && (
+                    <p className="text-xs text-[#A3D995] bg-[#1E2E1C]/60 border border-[#375231] rounded px-3 py-2">
+                      <strong>Reviewer resolution note:</strong> {dup.reviewNote}
+                    </p>
+                  )}
+
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-2 border-t border-[#454D3E]">
+                    <input
+                      type="text"
+                      value={dupNotes[dup.id] ?? ""}
+                      onChange={(e) =>
+                        setDupNotes((prev) => ({ ...prev, [dup.id]: e.target.value }))
+                      }
+                      placeholder="Optional audit note (min 5 chars; auto-filled on click if blank)..."
+                      className="flex-1 px-3 py-1.5 rounded-lg bg-[#1C211C] border border-[#454D3E] text-xs text-[#F1F0E8] placeholder:text-[#B9BBAF]/60 focus:outline-none focus:border-[#788766]"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleResolveDuplicate(dup.id, "CONFIRM")}
+                        disabled={resolvingDupId === dup.id || dup.status === "CONFIRMED_DUPLICATE"}
+                        className="px-3 py-1.5 rounded-lg bg-[#1E2E1C] hover:bg-[#273C24] border border-[#375231] text-[#A3D995] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Confirm</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleResolveDuplicate(dup.id, "UNLINK")}
+                        disabled={resolvingDupId === dup.id || dup.status === "UNLINKED"}
+                        className="px-3 py-1.5 rounded-lg bg-[#332515] hover:bg-[#42301C] border border-[#5E4425] text-[#F0B873] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Unlink2 className="w-3.5 h-3.5" />
+                        <span>Unlink &amp; Re-check</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleResolveDuplicate(dup.id, "DISMISS")}
+                        disabled={resolvingDupId === dup.id || dup.status === "DISMISSED"}
+                        className="px-3 py-1.5 rounded-lg bg-[#1C211C] hover:bg-[#2E352D] border border-[#454D3E] text-[#B9BBAF] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Dismiss</span>
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

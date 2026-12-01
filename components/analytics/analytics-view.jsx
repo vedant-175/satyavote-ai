@@ -94,6 +94,7 @@ export function AnalyticsView({ stats }) {
               </h2>
               <p className="text-xs text-[#B9BBAF]">
                 Final verdicts assigned across {stats.publishedClaims} published claim(s)
+                {stats.aiHumanAgreementRate !== null ? ` • AI-Human Concordance: ${stats.aiHumanAgreementRate}%` : ""}
               </p>
             </div>
             <VerdictChart data={stats.verdictDistribution} />

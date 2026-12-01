@@ -5,12 +5,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Shield, LogOut, Menu, X, LayoutDashboard } from "lucide-react";
 import { signOut } from "next-auth/react";
-import { useLanguage } from "@/lib/i18n/context";
 
 export function Navbar({ user }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const { language, setLanguage } = useLanguage();
   const isLoginPage = pathname === "/login";
 
   // Navigation bar links: Home, Public Claims, Analytics & Trends
@@ -86,22 +84,8 @@ export function Navbar({ user }) {
           )}
         </nav>
 
-        {/* Right: Language selection & Auth Action */}
+        {/* Right: Auth Action */}
         <div className="flex items-center gap-3">
-          {/* Language Selection */}
-          <div className="relative">
-            <select
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
-              className="px-2.5 py-1 text-xs rounded-md bg-[#252A24] border border-[#454D3E] text-[#F1F0E8] hover:bg-[#2D332C] focus:outline-none focus:border-[#788766] cursor-pointer transition-colors shadow-xs"
-              aria-label="Language selection"
-            >
-              <option value="en" className="bg-[#252A24] text-[#F1F0E8]">English</option>
-              <option value="hi" className="bg-[#252A24] text-[#F1F0E8]">हिंदी</option>
-              <option value="pa" className="bg-[#252A24] text-[#F1F0E8]">ਪੰਜਾਬੀ</option>
-            </select>
-          </div>
-
           {/* User Controls or Login Button */}
           {user ? (
             <div className="flex items-center gap-2.5">

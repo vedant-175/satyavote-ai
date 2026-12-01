@@ -1,15 +1,26 @@
 import { NextResponse } from "next/server";
 import { getLiveAnalytics } from "@/lib/analytics/stats";
+import {
+  checkRateLimit,
+  getClientIp,
+  RATE_LIMIT_POLICIES,
+  buildRateLimitErrorResponse,
+} from "@/lib/security/rate-limit";
 
 export const dynamic = "force-dynamic";
 
 /**
  * GET /api/analytics
  * Live statistical dashboard metrics across verified claims, topics, and reviewers.
- * Module 4: Human Review & Public Reporting - Ayush
  */
-export async function GET() {
+export async function GET(req) {
   try {
+    const clientIp = getClientIp(req);
+    const rateLimit = await checkRateLimit(`analytics:${clientIp}`, RATE_LIMIT_POLICIES.PUBLIC_ANALYTICS);
+    if (!rateLimit.success) {
+      return buildRateLimitErrorResponse(NextResponse, rateLimit);
+    }
+
     const stats = await getLiveAnalytics();
     return NextResponse.json({
       success: true,

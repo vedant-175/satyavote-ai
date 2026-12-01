@@ -2,6 +2,7 @@
 
 import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   Link2,
   FileText,
@@ -13,23 +14,26 @@ import {
   X,
   RefreshCw,
   CheckCircle2,
+  GitMerge,
+  ShieldCheck,
+  ExternalLink,
+  ArrowRight,
+  CopyCheck,
 } from "lucide-react";
+import { CommunitySupportButton } from "@/components/claims/CommunitySupportButton";
 
 const PRESET_CLAIMS = [
   {
-    label: "ECI Voter ID Myth (English)",
-    lang: "en",
+    label: "ECI Voter ID Rule Myth",
     text: "ECI has announced that citizens without physical voter ID cards cannot vote under any circumstances in the upcoming general elections.",
   },
   {
-    label: "ईवीएम बैटरी दावा (Hindi)",
-    lang: "hi",
-    text: "सोशल मीडिया पर दावा किया जा रहा है कि 99% बैटरी वाली ईवीएम में पहले से वोट सेट किए गए हैं और केवल 74% बैटरी वाली निष्पक्ष हैं।",
+    label: "EVM Battery Percentage Claim",
+    text: "Election officials warned that EVMs showing 99% battery are pre-programmed while only 74% battery machines count votes fairly.",
   },
   {
-    label: "ਵੋਟਰ ਸੂਚੀ ਨਿਯਮ (Punjabi)",
-    lang: "pa",
-    text: "ਦਾਅਵਾ ਕੀਤਾ ਜਾ ਰਿਹਾ ਹੈ ਕਿ ਜਿਨ੍ਹਾਂ ਵੋਟਰਾਂ ਕੋਲ ਆਧਾਰ ਕਾਰਡ ਨਹੀਂ ਹੈ, ਉਨ੍ਹਾਂ ਦੇ ਨਾਂ ਵੋਟਰ ਸੂਚੀ ਵਿੱਚੋਂ ਕੱਟ ਦਿੱਤੇ ਗਏ ਹਨ।",
+    label: "Postal Ballot Cut-Off Claim",
+    text: "The Election Commission of India cancelled all postal ballot counting in Bihar 2025 constituencies before 8 AM.",
   },
 ];
 
@@ -64,7 +68,6 @@ export function SubmitClient() {
   const [url, setUrl] = useState("");
   const [claimText, setClaimText] = useState("");
   const [contextNotes, setContextNotes] = useState("");
-  const [language, setLanguage] = useState("en");
 
   // Image Upload State
   const [imageFile, setImageFile] = useState(null);
@@ -72,8 +75,12 @@ export function SubmitClient() {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef(null);
 
-  // Form State
+  // Duplicate Discovery & Form State
   const [loading, setLoading] = useState(false);
+  const [checkingDuplicates, setCheckingDuplicates] = useState(false);
+  const [linkingClaimId, setLinkingClaimId] = useState(null);
+  const [duplicateResult, setDuplicateResult] = useState(null);
+  const [linkedConfirmation, setLinkedConfirmation] = useState(null);
   const [errorMessage, setErrorMessage] = useState(null);
   const [submittedData, setSubmittedData] = useState(null);
 
@@ -137,68 +144,94 @@ export function SubmitClient() {
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (loading) return;
+  const resetAll = () => {
+    setSubmittedData(null);
+    setLinkedConfirmation(null);
+    setDuplicateResult(null);
     setErrorMessage(null);
+    setUrl("");
+    setClaimText("");
+    setContextNotes("");
+    setImageFile(null);
+    setImagePreview(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
 
-    // Client-side pre-validations
+  const validateSubmissionInputs = () => {
     if (activeTab === "LINK") {
       if (!url.trim()) {
         setErrorMessage("Please enter a valid URL to verify.");
-        return;
+        return false;
       }
       try {
         const parsed = new URL(url.trim());
         if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
           setErrorMessage("Only HTTP and HTTPS URLs are supported.");
-          return;
+          return false;
         }
       } catch {
         setErrorMessage("Please enter a valid, well-formed URL.");
-        return;
+        return false;
       }
     } else if (activeTab === "TEXT") {
       if (!claimText.trim() || claimText.trim().length < 5) {
         setErrorMessage("Claim text must be at least 5 characters long.");
-        return;
+        return false;
       }
     } else if (activeTab === "IMAGE") {
-      if (!imagePreview) {
+      if (!imageFile) {
         setErrorMessage("Please upload or drop an image (JPG, PNG, or WEBP) to verify.");
-        return;
+        return false;
       }
     }
+    return true;
+  };
 
+  const buildCombinedRawText = () => {
+    if (activeTab === "TEXT") {
+      return contextNotes.trim()
+        ? `${claimText.trim()}\n\nAdditional Context: ${contextNotes.trim()}`
+        : claimText.trim();
+    }
+    return contextNotes.trim() || null;
+  };
+
+  const submitToPipeline = async () => {
     setLoading(true);
+    setErrorMessage(null);
 
     try {
-      let finalRawText = null;
-      if (activeTab === "LINK") {
-        finalRawText = contextNotes.trim() || null;
-      } else if (activeTab === "TEXT") {
-        finalRawText = contextNotes.trim()
-          ? `${claimText.trim()}\n\nAdditional Context: ${contextNotes.trim()}`
-          : claimText.trim();
-      } else if (activeTab === "IMAGE") {
-        finalRawText = contextNotes.trim() || null;
+      const finalRawText = buildCombinedRawText();
+      let res;
+
+      if (activeTab === "IMAGE") {
+        const formData = new FormData();
+        formData.append("type", "IMAGE");
+        formData.append("language", "en");
+        if (finalRawText) formData.append("rawText", finalRawText);
+        if (imageFile) formData.append("file", imageFile);
+
+        res = await fetch("/api/submissions", {
+          method: "POST",
+          body: formData,
+        });
+      } else {
+        const payload = {
+          type: activeTab,
+          url: activeTab === "LINK" ? url.trim() : null,
+          rawText: finalRawText,
+          imageUrl: null,
+          language: "en",
+        };
+
+        res = await fetch("/api/submissions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
       }
 
-      const payload = {
-        type: activeTab,
-        url: activeTab === "LINK" ? url.trim() : null,
-        rawText: finalRawText,
-        imageUrl: activeTab === "IMAGE" ? imagePreview : null,
-        language,
-      };
-
-      const res = await fetch("/api/submissions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
         if (res.status === 401) {
@@ -211,13 +244,121 @@ export function SubmitClient() {
       }
 
       const submissionId = data?.data?.submissionId;
-      setSubmittedData({
-        id: submissionId,
-      });
+      setDuplicateResult(null);
+      setSubmittedData({ id: submissionId });
       setLoading(false);
     } catch {
       setErrorMessage("Network error: failed to submit. Please check your connection.");
       setLoading(false);
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (loading || checkingDuplicates || linkingClaimId) return;
+    setErrorMessage(null);
+
+    if (!validateSubmissionInputs()) return;
+
+    const textToInspect =
+      activeTab === "TEXT" ? claimText.trim() : contextNotes.trim();
+
+    // Run semantic & proposition-level duplicate pre-check when claim text or context is provided
+    if (textToInspect && textToInspect.length >= 5) {
+      setCheckingDuplicates(true);
+      try {
+        const checkRes = await fetch("/api/claims/check-duplicates", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: activeTab,
+            text: textToInspect,
+            url: activeTab === "LINK" ? url.trim() : null,
+          }),
+        });
+
+        const checkJson = await checkRes.json().catch(() => ({}));
+        if (checkRes.status === 401) {
+          router.push("/login?callbackUrl=/submit");
+          return;
+        }
+
+        if (!checkRes.ok) {
+          setErrorMessage(checkJson?.error?.message || "Submission failed pre-check validation.");
+          setCheckingDuplicates(false);
+          return;
+        }
+
+        const dupData = checkJson?.data;
+        if (dupData && dupData.isElectionRelated === false) {
+          setErrorMessage(
+            dupData.scopeReason ||
+              "Only election-related claims in English can be verified on SatyaVote AI."
+          );
+          setCheckingDuplicates(false);
+          return;
+        }
+
+        if (dupData && dupData.matchOutcome !== "NONE" && Array.isArray(dupData.matches) && dupData.matches.length > 0) {
+          setDuplicateResult(dupData);
+          setCheckingDuplicates(false);
+          return;
+        }
+      } catch {
+        // Non-blocking fallback to backend validation if pre-check fails cleanly
+      } finally {
+        setCheckingDuplicates(false);
+      }
+    }
+
+    await submitToPipeline();
+  };
+
+  const handleLinkToExistingClaim = async (match) => {
+    if (!match?.claimId || linkingClaimId) return;
+    setErrorMessage(null);
+    setLinkingClaimId(match.claimId);
+
+    try {
+      const res = await fetch("/api/submissions/link-duplicate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: activeTab,
+          rawText: buildCombinedRawText(),
+          url: activeTab === "LINK" ? url.trim() : null,
+          language: "en",
+          canonicalClaimId: match.claimId,
+          similarityScore: typeof match.similarityScore === "number" ? match.similarityScore : 0.85,
+          matchType: match.matchType === "HIGH_CONFIDENCE" ? "HIGH_CONFIDENCE" : "POSSIBLE",
+          matchReason: match.matchExplanation || "Selected matching canonical claim during submission.",
+          alsoSupport: true,
+        }),
+      });
+
+      const json = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        router.push("/login?callbackUrl=/submit");
+        return;
+      }
+
+      if (!res.ok) {
+        setErrorMessage(json?.error?.message || "Failed to link submission to existing claim.");
+        setLinkingClaimId(null);
+        return;
+      }
+
+      setDuplicateResult(null);
+      setLinkedConfirmation({
+        submissionId: json.data.submissionId,
+        canonicalClaim: json.data.canonicalClaim,
+        supportCount: json.data.supportCount ?? match.supportCount,
+        userSupported: Boolean(json.data.userSupported),
+      });
+      setLinkingClaimId(null);
+    } catch {
+      setErrorMessage("Network error while linking submission to existing claim.");
+      setLinkingClaimId(null);
     }
   };
 
@@ -226,8 +367,71 @@ export function SubmitClient() {
       {/* 1. Main Heading & Introduction Hero Section */}
       <SubmitHero />
 
-      {/* Confirmation State if just submitted */}
-      {submittedData ? (
+      {/* Confirmation State if linked to an existing canonical claim */}
+      {linkedConfirmation ? (
+        <div className="bg-[#252A24] border border-[#454D3E] rounded-2xl p-8 sm:p-10 space-y-6 shadow-lg">
+          <div className="text-center space-y-2">
+            <div className="w-14 h-14 rounded-full bg-[#1E2E1C] border border-[#384E34] text-[#86BF78] flex items-center justify-center mx-auto shadow-xs">
+              <GitMerge className="w-7 h-7" />
+            </div>
+            <h2 className="text-xl sm:text-2xl font-bold text-[#F1F0E8]">
+              Linked to Existing Canonical Claim &amp; Supported (+1)
+            </h2>
+            <p className="text-sm text-[#B9BBAF] max-w-xl mx-auto leading-relaxed">
+              Your submission record has been preserved and connected to this matching election claim instead of creating a redundant duplicate.
+            </p>
+            <div className="inline-block mt-1 px-3.5 py-1.5 rounded-lg bg-[#1C211C] text-xs font-mono text-[#86BF78] border border-[#454D3E]">
+              Submission Ref: {linkedConfirmation.submissionId}
+            </div>
+          </div>
+
+          {linkedConfirmation.canonicalClaim && (
+            <div className="rounded-xl bg-[#1C211C] border border-[#454D3E] p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-mono text-[#86BF78] uppercase font-semibold">
+                  Canonical Claim #{linkedConfirmation.canonicalClaim.id.slice(0, 8)}
+                </span>
+                <span className="px-2.5 py-0.5 rounded bg-[#252A24] border border-[#454D3E] font-mono text-[#F1F0E8]">
+                  {linkedConfirmation.canonicalClaim.finalVerdict || linkedConfirmation.canonicalClaim.aiVerdict}
+                </span>
+              </div>
+              <p className="text-sm sm:text-base font-serif text-[#F1F0E8] border-l-2 border-[#788766] pl-3">
+                &ldquo;{linkedConfirmation.canonicalClaim.text}&rdquo;
+              </p>
+              <CommunitySupportButton
+                claimId={linkedConfirmation.canonicalClaim.id}
+                initialSupportCount={linkedConfirmation.supportCount}
+                initialUserSupported={linkedConfirmation.userSupported}
+              />
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => router.push(`/result/${linkedConfirmation.submissionId}`)}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm font-semibold transition-colors cursor-pointer"
+            >
+              View Submission Receipt
+            </button>
+            {linkedConfirmation.canonicalClaim && (
+              <Link
+                href={`/claims/${linkedConfirmation.canonicalClaim.id}`}
+                className="w-full sm:w-auto px-5 py-2.5 rounded-lg border border-[#454D3E] bg-[#1C211C] hover:bg-[#2E352D] text-[#F1F0E8] text-sm font-semibold transition-colors text-center"
+              >
+                Open Public Claim Page
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={resetAll}
+              className="w-full sm:w-auto px-4 py-2 text-xs text-[#B9BBAF] hover:text-[#F1F0E8] cursor-pointer"
+            >
+              Submit Another Claim
+            </button>
+          </div>
+        </div>
+      ) : submittedData ? (
         <div className="bg-[#252A24] border border-[#454D3E] rounded-2xl p-8 sm:p-10 text-center space-y-5 shadow-lg">
           <div className="w-14 h-14 rounded-full bg-[#1E2E1C] border border-[#384E34] text-[#86BF78] flex items-center justify-center mx-auto shadow-xs">
             <CheckCircle2 className="w-8 h-8" />
@@ -262,15 +466,7 @@ export function SubmitClient() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setSubmittedData(null);
-                setUrl("");
-                setClaimText("");
-                setContextNotes("");
-                setImageFile(null);
-                setImagePreview(null);
-                if (fileInputRef.current) fileInputRef.current.value = "";
-              }}
+              onClick={resetAll}
               className="w-full sm:w-auto px-4 py-2 text-xs text-[#B9BBAF] hover:text-[#F1F0E8] cursor-pointer"
             >
               Submit Another Claim
@@ -288,6 +484,7 @@ export function SubmitClient() {
                 onClick={() => {
                   setActiveTab("LINK");
                   setErrorMessage(null);
+                  setDuplicateResult(null);
                 }}
                 className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
                   activeTab === "LINK"
@@ -304,6 +501,7 @@ export function SubmitClient() {
                 onClick={() => {
                   setActiveTab("TEXT");
                   setErrorMessage(null);
+                  setDuplicateResult(null);
                 }}
                 className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
                   activeTab === "TEXT"
@@ -320,6 +518,7 @@ export function SubmitClient() {
                 onClick={() => {
                   setActiveTab("IMAGE");
                   setErrorMessage(null);
+                  setDuplicateResult(null);
                 }}
                 className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
                   activeTab === "IMAGE"
@@ -403,9 +602,12 @@ export function SubmitClient() {
                   <textarea
                     rows={5}
                     value={claimText}
-                    onChange={(e) => setClaimText(e.target.value)}
+                    onChange={(e) => {
+                      setClaimText(e.target.value);
+                      if (duplicateResult) setDuplicateResult(null);
+                    }}
                     required
-                    placeholder="Paste viral claim text or speech quote in English, Hindi, or Punjabi..."
+                    placeholder="Paste election-related claim statement or speech quote in English..."
                     className="w-full px-4 py-3 text-sm rounded-lg bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] placeholder:text-[#B9BBAF]/50 focus:outline-none focus:border-[#788766] leading-relaxed transition-colors"
                   />
                 </div>
@@ -435,7 +637,7 @@ export function SubmitClient() {
                         type="button"
                         onClick={() => {
                           setClaimText(preset.text);
-                          setLanguage(preset.lang);
+                          setDuplicateResult(null);
                         }}
                         className="text-xs px-3 py-1.5 rounded-lg bg-[#1C211C] hover:bg-[#2E352D] border border-[#454D3E] text-[#86BF78] font-medium transition-colors cursor-pointer text-left"
                       >
@@ -557,41 +759,155 @@ export function SubmitClient() {
               </div>
             )}
 
-            {/* Language Selection */}
+            {/* English & Election Scope Policy Row */}
             <div className="border-t border-[#454D3E] pt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <span className="text-sm font-semibold text-[#F1F0E8] block">Content Language</span>
-                <span className="text-xs text-[#B9BBAF]">Select the primary language of the submitted material</span>
+                <span className="text-sm font-semibold text-[#F1F0E8] block">Intake Policy &amp; Language</span>
+                <span className="text-xs text-[#B9BBAF]">
+                  English-language election, voting, candidate, and ECI claims only
+                </span>
               </div>
-              <div className="flex items-center gap-2">
-                {[
-                  { code: "en", label: "English" },
-                  { code: "hi", label: "हिन्दी (Hindi)" },
-                  { code: "pa", label: "ਪੰਜਾਬੀ (Punjabi)" },
-                ].map((lang) => (
-                  <button
-                    key={lang.code}
-                    type="button"
-                    onClick={() => setLanguage(lang.code)}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                      language === lang.code
-                        ? "bg-[#788766] text-[#F1F0E8] border-[#788766] shadow-xs"
-                        : "bg-[#1C211C] text-[#B9BBAF] border-[#454D3E] hover:text-[#F1F0E8] hover:bg-[#252A24]"
-                    }`}
-                  >
-                    {lang.label}
-                  </button>
-                ))}
-              </div>
+              <span className="self-start sm:self-auto px-3.5 py-1.5 rounded-lg text-xs font-semibold border bg-[#1E2E1C] text-[#A3D995] border-[#375231]">
+                English &bull; Election-Only
+              </span>
             </div>
+
+            {/* Duplicate Claim Discovery Panel */}
+            {duplicateResult && duplicateResult.matches?.length > 0 && (
+              <div className="rounded-xl border border-[#5E4425] bg-[#1C211C] p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#454D3E] pb-3">
+                  <div className="space-y-1">
+                    <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#F0B873] flex items-center gap-1.5">
+                      <CopyCheck className="w-4 h-4 text-[#F0B873]" />
+                      <span>
+                        {duplicateResult.matchOutcome === "HIGH_CONFIDENCE"
+                          ? "High-Confidence Duplicate Election Claim Found"
+                          : "Possible Matching Election Claims Found"}
+                      </span>
+                    </span>
+                    <p className="text-xs text-[#B9BBAF]">
+                      {duplicateResult.matchOutcome === "HIGH_CONFIDENCE"
+                        ? "This proposition closely matches an existing tracked claim. You can link your submission and +1 support it instead of starting a redundant check."
+                        : "Inspect these similar claims. Link & +1 support if one states the exact same claim, or continue with a separate submission."}
+                    </p>
+                  </div>
+                  {duplicateResult.contradictionsBlocked > 0 && (
+                    <span className="text-[11px] font-mono px-2.5 py-1 rounded bg-[#252A24] border border-[#454D3E] text-[#86BF78] shrink-0">
+                      {duplicateResult.contradictionsBlocked} contradictory/different-scope excluded
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-3">
+                  {duplicateResult.matches.map((match) => (
+                    <div
+                      key={match.claimId}
+                      className="rounded-xl bg-[#252A24] border border-[#454D3E] p-4 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`px-2 py-0.5 rounded border font-semibold ${
+                              match.matchType === "HIGH_CONFIDENCE"
+                                ? "bg-[#332515] text-[#F0B873] border-[#5E4425]"
+                                : "bg-[#1C211C] text-[#B9BBAF] border-[#454D3E]"
+                            }`}
+                          >
+                            {match.matchType === "HIGH_CONFIDENCE" ? "Strong Match" : "Possible Match"}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-[#1C211C] text-[#86BF78] border border-[#384E34]">
+                            {match.publicationStatus}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-[#1C211C] text-[#F1F0E8] border border-[#454D3E]">
+                            <ShieldCheck className="w-3 h-3 inline mr-1 text-[#86BF78]" />
+                            {match.finalVerdict ? `VERDICT: ${match.finalVerdict}` : `AI: ${match.aiVerdict}`}
+                          </span>
+                        </div>
+                        <span className="text-[#B9BBAF]">
+                          {match.topic || "General"} &middot; {match.state || "National"}
+                        </span>
+                      </div>
+
+                      <p className="text-sm font-serif text-[#F1F0E8] border-l-2 border-[#788766] pl-3 leading-relaxed">
+                        &ldquo;{match.text}&rdquo;
+                      </p>
+
+                      {match.matchExplanation && (
+                        <p className="text-xs text-[#B9BBAF] leading-relaxed">
+                          {match.matchExplanation}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#454D3E]">
+                        <div className="flex items-center gap-3 flex-wrap">
+                          <CommunitySupportButton
+                            claimId={match.claimId}
+                            initialSupportCount={match.supportCount || 0}
+                            initialUserSupported={Boolean(match.userSupported)}
+                            compact
+                          />
+                          <Link
+                            href={`/claims/${match.claimId}`}
+                            target="_blank"
+                            className="text-xs text-[#86BF78] hover:underline inline-flex items-center gap-1 font-medium"
+                          >
+                            <span>Inspect Claim</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </Link>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleLinkToExistingClaim(match)}
+                          disabled={linkingClaimId === match.claimId}
+                          className="px-3.5 py-2 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          {linkingClaimId === match.claimId ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>Linking...</span>
+                            </>
+                          ) : (
+                            <>
+                              <GitMerge className="w-3.5 h-3.5" />
+                              <span>Use Existing Claim &amp; +1 Support</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-[#454D3E]">
+                  <span className="text-xs text-[#B9BBAF]">
+                    None of these express the exact claim, numbers, dates, or election context?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => submitToPipeline()}
+                    disabled={loading}
+                    className="px-4 py-2 rounded-lg bg-[#252A24] hover:bg-[#2E352D] border border-[#454D3E] text-[#F1F0E8] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <span>Continue With Separate Submission</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* 6. Submit Action */}
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || checkingDuplicates || Boolean(linkingClaimId)}
               className="w-full py-3.5 px-6 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm sm:text-base font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm disabled:opacity-50"
             >
-              {loading ? (
+              {checkingDuplicates ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Checking Scope &amp; Existing Claims...</span>
+                </>
+              ) : loading ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
                   <span>Submitting Claim...</span>

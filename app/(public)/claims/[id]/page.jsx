@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ExternalLink } from "lucide-react";
+import { CommunitySupportButton } from "@/components/claims/CommunitySupportButton";
 
 const getPublishedClaim = cache(async (id) => {
   return await prisma.claim.findUnique({
@@ -16,6 +17,9 @@ const getPublishedClaim = cache(async (id) => {
       },
       submission: {
         select: { type: true, url: true, createdAt: true },
+      },
+      _count: {
+        select: { supports: true },
       },
     },
   });
@@ -81,14 +85,11 @@ function getVerdictEditorialStyles(verdict) {
 
 function getLanguageName(code) {
   switch ((code || "").toLowerCase()) {
-    case "hi":
-      return "Hindi (हिन्दी)";
-    case "pa":
-      return "Punjabi (ਪੰਜਾਬੀ)";
     case "en":
+    case "":
       return "English";
     default:
-      return code ? code.toUpperCase() : "Unknown";
+      return `${code.toUpperCase()} (English-Normalized)`;
   }
 }
 
@@ -96,8 +97,6 @@ function getRoleLabel(role) {
   switch (role) {
     case "REVIEWER":
       return "Fact-Check Reviewer";
-    case "ADMIN":
-      return "Lead Election Reviewer";
     default:
       return role || "Fact-Check Team";
   }
@@ -282,6 +281,11 @@ export default async function ShareableClaimPage({ params }) {
                 : "Reviewed and adjudicated by the fact-checking desk."}
             </p>
           </div>
+
+          <CommunitySupportButton
+            claimId={claim.id}
+            initialSupportCount={claim._count?.supports || 0}
+          />
 
           {hasMeaningfulAiAssessment && (
             <div className="pt-2 pl-4 border-l-2 border-[#454D3E] space-y-1.5">

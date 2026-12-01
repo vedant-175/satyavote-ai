@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, Eye, EyeOff } from "lucide-react";
 
 function getRoleDestination(role) {
-  if (role === "REVIEWER" || role === "ADMIN") return "/reviewer";
+  if (role === "REVIEWER") return "/reviewer";
   return "/dashboard";
 }
 

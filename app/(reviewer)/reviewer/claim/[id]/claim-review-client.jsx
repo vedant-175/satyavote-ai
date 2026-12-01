@@ -234,10 +234,10 @@ export function ClaimReviewClient({ claimId, initialClaim }) {
                 </div>
               )}
 
-              {claim.submission.imageUrl && (
+              {(claim.submission.imageAccessUrl || claim.submission.imageUrl) && (
                 <div className="mt-2 rounded-lg overflow-hidden border border-[#454D3E]">
                   <img
-                    src={claim.submission.imageUrl}
+                    src={claim.submission.imageAccessUrl || claim.submission.imageUrl}
                     alt="Submitted Election Media"
                     className="w-full max-h-48 object-cover bg-black/40"
                   />
@@ -291,9 +291,19 @@ export function ClaimReviewClient({ claimId, initialClaim }) {
               <span className="text-xs uppercase font-mono tracking-wider text-[#B9BBAF] font-semibold">
                 Atomic Claim Under Adjudication
               </span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1C211C] text-[#B9BBAF] border border-[#454D3E]">
-                Language: {claim.language.toUpperCase()}
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                {claim.supportCount > 0 && (
+                  <span
+                    title="Community +1 support indicates citizen attention priority only, never factual truth."
+                    className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1E2E1C] text-[#A3D995] border border-[#375231]"
+                  >
+                    Community +{claim.supportCount} Attention
+                  </span>
+                )}
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1C211C] text-[#B9BBAF] border border-[#454D3E]">
+                  Language: {claim.language.toUpperCase()}
+                </span>
+              </div>
             </div>
 
             <p className="text-lg font-bold text-[#F1F0E8] leading-snug">

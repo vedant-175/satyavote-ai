@@ -56,7 +56,7 @@ export default function MethodologyPage() {
             <div className="space-y-1 pt-2">
               <h3 className="text-xs font-semibold text-[#C4A3F7]">Transparent Audit Trail</h3>
               <p className="text-xs text-[#B9BBAF] leading-relaxed">
-                All AI suggestions, human overrides, and administrative actions are logged immutably.
+                All AI suggestions, human overrides, and reviewer actions are logged immutably.
               </p>
             </div>
           </div>
@@ -146,14 +146,14 @@ export default function MethodologyPage() {
 
         <hr className="border-[#454D3E]" />
 
-        {/* 4. Multilingual Processing & Limitations */}
+        {/* 4. English-Only Processing & Community Support Limits */}
         <section className="grid grid-cols-1 md:grid-cols-2 gap-8">
           <div className="space-y-2.5">
             <h2 className="text-base sm:text-lg font-bold text-[#F1F0E8]">
-              4. Multilingual Text Preservation
+              4. English-Only Claim Verification &amp; Community Support
             </h2>
             <p className="text-xs sm:text-sm text-[#B9BBAF] leading-relaxed">
-              SatyaVote AI supports submissions in English, Hindi (हिन्दी), and Punjabi (ਪੰਜਾਬੀ). Source language text is preserved verbatim alongside translated verification statements so readers can inspect the original claim.
+              SatyaVote AI processes election claims strictly in English to maintain deterministic proposition comparison without cross-language translation drift. Users may also +1 support existing claims to signal review priority—community support is <strong>not</strong> evidence of truth and never influences verdicts.
             </p>
           </div>
 

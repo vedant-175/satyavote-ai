@@ -1,12 +1,12 @@
-import { auth } from "@/auth";
+import { getCurrentUser } from "@/lib/security/rbac";
 import { getPublicClaims } from "@/lib/claims/service";
 import { PublicClaimsClient } from "./claims-client";
 
 export const dynamic = "force-dynamic";
 
 export default async function PublicClaimsPage() {
-  const [session, initialData] = await Promise.all([
-    auth(),
+  const [user, initialData] = await Promise.all([
+    getCurrentUser(),
     getPublicClaims({
       page: 1,
       limit: 6,
@@ -17,10 +17,10 @@ export default async function PublicClaimsPage() {
 
   return (
     <PublicClaimsClient
-      initialClaims={initialData.claims}
-      initialTotal={initialData.total}
-      initialTotalPages={initialData.totalPages}
-      userRole={session?.user?.role || null}
+      initialClaims={JSON.parse(JSON.stringify(initialData.claims || []))}
+      initialTotal={initialData.total || 0}
+      initialTotalPages={initialData.totalPages || 1}
+      userRole={user?.role || null}
     />
   );
 }

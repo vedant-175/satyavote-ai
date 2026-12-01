@@ -154,6 +154,7 @@ export function ResultClient({ id, initialData, initialError = null }) {
       case "ESCALATED":
         return 3;
       case "REJECTED":
+      case "FAILED":
         return 4;
       default:
         return 0;
@@ -163,6 +164,7 @@ export function ResultClient({ id, initialData, initialError = null }) {
   const currentStep = getStepIndex(data.status);
   const isEscalated = data.status === "ESCALATED";
   const isRejected = data.status === "REJECTED";
+  const isFailed = data.status === "FAILED";
 
   // Helper for status badge presentation
   const renderStatusBadge = (status) => {
@@ -207,6 +209,13 @@ export function ResultClient({ id, initialData, initialError = null }) {
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#331C1C] text-[#E57878] border border-[#573333] shadow-xs">
             <AlertCircle className="w-3.5 h-3.5 text-[#E57878]" />
             <span>REJECTED</span>
+          </span>
+        );
+      case "FAILED":
+        return (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#331C1C] text-[#E57878] border border-[#573333] shadow-xs">
+            <AlertCircle className="w-3.5 h-3.5 text-[#E57878]" />
+            <span>PIPELINE FAILED</span>
           </span>
         );
       case "RECEIVED":
@@ -498,6 +507,7 @@ export function ResultClient({ id, initialData, initialError = null }) {
                 {data.status === "PUBLISHED" && "Official Determination Certified & Published:"}
                 {data.status === "ESCALATED" && "Escalation in Progress:"}
                 {data.status === "REJECTED" && "Verification Terminated:"}
+                {data.status === "FAILED" && "Pipeline Processing Failed:"}
               </strong>{" "}
               <span className="opacity-90">
                 {data.status === "RECEIVED" &&
@@ -515,6 +525,9 @@ export function ResultClient({ id, initialData, initialError = null }) {
                 {data.status === "REJECTED" &&
                   (rejectionReason ||
                     "This submission does not meet verification guidelines or was marked duplicate.")}
+                {data.status === "FAILED" &&
+                  (rejectionReason ||
+                    "An unexpected error occurred during automated verification.")}
               </span>
             </div>
           </div>
@@ -761,6 +774,10 @@ export function ResultClient({ id, initialData, initialError = null }) {
               ? "Linked to Canonical Claim"
               : isRejected
               ? "Rejected by Intake Policy"
+              : isFailed
+              ? "Pipeline Execution Failed"
+              : data.claims.length === 0 && (data.status === "IN_REVIEW" || isEscalated)
+              ? "Manual Reviewer Inspection Required"
               : data.claims.length === 0
               ? "Awaiting Claim Extraction"
               : `${data.claims.length} Extracted Claim(s)`}
@@ -814,6 +831,26 @@ export function ResultClient({ id, initialData, initialError = null }) {
               <p className="text-xs max-w-lg mx-auto leading-relaxed">
                 {rejectionReason ||
                   "Only English-language claims directly related to elections, voting rules, candidates, parties, or Election Commission announcements can be processed."}
+              </p>
+            </div>
+          ) : isFailed ? (
+            <div className="p-8 text-center bg-[#281515] border border-[#991B1B]/60 rounded-xl text-xs text-[#F0C0C0] space-y-2.5">
+              <AlertCircle className="w-8 h-8 text-[#F87171] mx-auto" />
+              <p className="font-semibold text-sm text-[#F1F0E8]">Verification Pipeline Stopped</p>
+              <p className="text-xs max-w-lg mx-auto leading-relaxed">
+                {rejectionReason ||
+                  "Automated extraction or verification failed. Please submit a more specific factual claim or retry."}
+              </p>
+            </div>
+          ) : data.status === "IN_REVIEW" || isEscalated ? (
+            <div className="p-8 text-center bg-[#23291E] border border-[#5E4425] rounded-xl text-xs text-[#B9BBAF] space-y-2.5">
+              <AlertTriangle className="w-8 h-8 text-[#E5A963] mx-auto" />
+              <p className="font-semibold text-sm text-[#F1F0E8]">
+                Routed for Manual Reviewer Inspection
+              </p>
+              <p className="text-xs max-w-lg mx-auto leading-relaxed">
+                {rejectionReason ||
+                  "Automated claim extraction could not isolate a standalone verifiable proposition from this submission. Try submitting the exact factual claim text, or await reviewer inspection."}
               </p>
             </div>
           ) : (

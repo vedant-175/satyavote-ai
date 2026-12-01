@@ -9,6 +9,7 @@ import {
   Flame,
   UserCheck,
 } from "lucide-react";
+import { CommunitySupportButton } from "@/components/claims/CommunitySupportButton";
 
 export async function generateMetadata({ params }) {
   const { id } = await params;
@@ -41,6 +42,9 @@ export default async function ShareableClaimPage({ params }) {
       },
       submission: {
         select: { type: true, url: true, createdAt: true },
+      },
+      _count: {
+        select: { supports: true },
       },
     },
   });
@@ -174,6 +178,11 @@ export default async function ShareableClaimPage({ params }) {
             <span className="font-semibold text-[#F1F0E8]">{claim.evidence.length} Citations</span>
           </div>
         </div>
+
+        <CommunitySupportButton
+          claimId={claim.id}
+          initialSupportCount={claim._count?.supports || 0}
+        />
       </div>
 
       {/* Primary Evidence Section */}

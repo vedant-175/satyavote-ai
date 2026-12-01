@@ -14,7 +14,12 @@ import {
   RefreshCw,
   ShieldCheck,
   CheckCircle2,
+  ThumbsUp,
+  ExternalLink,
+  CopyCheck,
 } from "lucide-react";
+import Link from "next/link";
+import { CommunitySupportButton } from "@/components/claims/CommunitySupportButton";
 
 const PRESET_CLAIMS = [
   {
@@ -125,8 +130,11 @@ export default function SubmitPage() {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef(null);
 
-  // Form State
+  // Form & Duplicate Discovery State
   const [loading, setLoading] = useState(false);
+  const [checkingDuplicates, setCheckingDuplicates] = useState(false);
+  const [duplicatePrompt, setDuplicatePrompt] = useState(null);
+  const [linkingClaimId, setLinkingClaimId] = useState(null);
   const [errorMessage, setErrorMessage] = useState(null);
   const [submittedData, setSubmittedData] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
@@ -266,20 +274,73 @@ export default function SubmitPage() {
       return;
     }
 
-    setLoading(true);
-
-    try {
-      let finalRawText = null;
-      if (activeTab === "LINK") {
-        finalRawText = contextNotes.trim() || null;
-      } else if (activeTab === "TEXT") {
-        finalRawText = contextNotes.trim()
+    const buildSubmissionText = () => {
+      if (activeTab === "LINK") return contextNotes.trim() || null;
+      if (activeTab === "TEXT") {
+        return contextNotes.trim()
           ? `${claimText.trim()}\n\nAdditional Context: ${contextNotes.trim()}`
           : claimText.trim();
-      } else if (activeTab === "IMAGE") {
-        finalRawText = contextNotes.trim() || null;
       }
+      return contextNotes.trim() || null;
+    };
 
+    const probeText =
+      activeTab === "TEXT"
+        ? claimText.trim()
+        : contextNotes.trim().length >= 10
+        ? contextNotes.trim()
+        : null;
+
+    // Duplicate claim pre-screen for TEXT (and LINK with notes) before creating a new submission
+    if (probeText && !duplicatePrompt) {
+      setCheckingDuplicates(true);
+      try {
+        const dupRes = await fetch("/api/claims/check-duplicates", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: activeTab,
+            text: probeText,
+            url: activeTab === "LINK" ? url.trim() : null,
+          }),
+        });
+        const dupJson = await dupRes.json().catch(() => ({}));
+        if (dupRes.status === 401) {
+          router.push("/login?callbackUrl=/submit");
+          return;
+        }
+        if (dupRes.ok && dupJson?.data) {
+          if (dupJson.data.isElectionRelated === false) {
+            setErrorMessage(dupJson.data.scopeReason || ELECTION_MESSAGE);
+            setCheckingDuplicates(false);
+            return;
+          }
+          if (
+            (dupJson.data.matchOutcome === "HIGH_CONFIDENCE" ||
+              dupJson.data.matchOutcome === "POSSIBLE") &&
+            Array.isArray(dupJson.data.matches) &&
+            dupJson.data.matches.length > 0
+          ) {
+            setDuplicatePrompt(dupJson.data);
+            setCheckingDuplicates(false);
+            return;
+          }
+        }
+      } catch {
+        // Proceed with normal submission if duplicate pre-screen encounters transient network error
+      } finally {
+        setCheckingDuplicates(false);
+      }
+    }
+
+    await performDirectSubmission(buildSubmissionText());
+  };
+
+  const performDirectSubmission = async (finalRawText) => {
+    setLoading(true);
+    setErrorMessage(null);
+
+    try {
       let res;
       if (activeTab === "IMAGE" && imageFile) {
         const formData = new FormData();
@@ -321,13 +382,64 @@ export default function SubmitPage() {
       }
 
       const submissionId = data?.data?.submissionId;
+      setDuplicatePrompt(null);
       setSubmittedData({
         id: submissionId,
+        linkedCanonical: null,
       });
       setLoading(false);
     } catch {
       setErrorMessage("Network error: failed to submit. Please check your connection.");
       setLoading(false);
+    }
+  };
+
+  const handleLinkToExistingClaim = async (match) => {
+    setLinkingClaimId(match.claimId);
+    setErrorMessage(null);
+    const finalRawText =
+      activeTab === "TEXT"
+        ? contextNotes.trim()
+          ? `${claimText.trim()}\n\nAdditional Context: ${contextNotes.trim()}`
+          : claimText.trim()
+        : contextNotes.trim() || null;
+
+    try {
+      const res = await fetch("/api/submissions/link-duplicate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: activeTab,
+          rawText: finalRawText,
+          url: activeTab === "LINK" ? url.trim() : null,
+          language,
+          canonicalClaimId: match.claimId,
+          similarityScore: match.similarityScore,
+          matchType: match.matchType === "HIGH_CONFIDENCE" ? "HIGH_CONFIDENCE" : "POSSIBLE",
+          matchReason: match.matchExplanation,
+          alsoSupport: true,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMessage(json?.error?.message || "Failed to link submission to existing claim.");
+        setLinkingClaimId(null);
+        return;
+      }
+
+      setDuplicatePrompt(null);
+      setSubmittedData({
+        id: json.data.submissionId,
+        linkedCanonical: {
+          ...json.data.canonicalClaim,
+          supportCount: json.data.supportCount,
+          userSupported: json.data.userSupported,
+        },
+      });
+    } catch {
+      setErrorMessage("Network error while linking duplicate submission.");
+    } finally {
+      setLinkingClaimId(null);
     }
   };
 
@@ -365,16 +477,46 @@ export default function SubmitPage() {
           </div>
           <div className="space-y-2">
             <h2 className="text-xl font-bold text-[#F1F0E8]">
-              Information Submitted Successfully
+              {submittedData.linkedCanonical
+                ? "Submission Linked & Supported (+1)"
+                : "Information Submitted Successfully"}
             </h2>
             <p className="text-sm text-[#B9BBAF] max-w-md mx-auto">
-              Your submission has been received and queued into the AI verification pipeline for
-              fact extraction and evidence grounding.
+              {submittedData.linkedCanonical
+                ? "Your submission has been linked to the existing canonical election claim without creating a duplicate verification run, preserving your submission history."
+                : "Your submission has been received and queued into the AI verification pipeline for fact extraction and evidence grounding."}
             </p>
             <div className="inline-block mt-2 px-3 py-1 rounded bg-[#1C211C] text-xs font-mono text-[#A3D995] border border-[#454D3E]">
               Reference ID: {submittedData.id}
             </div>
           </div>
+
+          {submittedData.linkedCanonical && (
+            <div className="text-left max-w-xl mx-auto p-4 rounded-xl bg-[#1C211C] border border-[#454D3E] space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[11px] font-mono uppercase text-[#A3D995]">
+                  Canonical Claim • {submittedData.linkedCanonical.finalVerdict || submittedData.linkedCanonical.aiVerdict}
+                </span>
+                {submittedData.linkedCanonical.finalVerdict && (
+                  <Link
+                    href={`/claims/${submittedData.linkedCanonical.id}`}
+                    className="text-xs text-[#A3D995] hover:underline inline-flex items-center gap-1"
+                  >
+                    <span>Open Verified Report</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </Link>
+                )}
+              </div>
+              <p className="text-xs font-semibold text-[#F1F0E8]">
+                "{submittedData.linkedCanonical.text}"
+              </p>
+              <CommunitySupportButton
+                claimId={submittedData.linkedCanonical.id}
+                initialSupportCount={submittedData.linkedCanonical.supportCount || 0}
+                initialUserSupported={Boolean(submittedData.linkedCanonical.userSupported)}
+              />
+            </div>
+          )}
 
           <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
             <button
@@ -690,16 +832,152 @@ export default function SubmitPage() {
               </span>
             </div>
 
+            {/* Duplicate Match Discovery Panel */}
+            {duplicatePrompt && (
+              <div className="p-5 rounded-xl bg-[#1C211C] border border-[#788766] space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#323830] pb-3">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <CopyCheck className="w-4 h-4 text-[#A3D995]" />
+                      <h3 className="text-sm font-bold text-[#F1F0E8]">
+                        {duplicatePrompt.matchOutcome === "HIGH_CONFIDENCE"
+                          ? "High-Confidence Existing Claim Match Found"
+                          : "Possible Matching Election Claims Found"}
+                      </h3>
+                    </div>
+                    <p className="text-xs text-[#B9BBAF]">
+                      {duplicatePrompt.matchOutcome === "HIGH_CONFIDENCE"
+                        ? "This proposition closely matches an existing claim. Link & +1 support it to boost verification priority, or continue with a separate submission."
+                        : "Inspect up to 3 candidate claims below. Select one if it is the exact same factual proposition, or submit separately."}
+                    </p>
+                  </div>
+                  <span className="text-[10px] font-mono px-2.5 py-1 rounded bg-[#252A24] border border-[#454D3E] text-[#E5A963] uppercase self-start">
+                    {duplicatePrompt.matchOutcome === "HIGH_CONFIDENCE" ? "Strong Proposition Match" : "Needs User Confirmation"}
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  {duplicatePrompt.matches.map((match) => (
+                    <div
+                      key={match.claimId}
+                      className="p-4 rounded-lg bg-[#252A24] border border-[#454D3E] space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1E2E1C] text-[#A3D995] border border-[#375231] uppercase">
+                            {match.publicationStatus}
+                          </span>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1C211C] text-[#F1F0E8] border border-[#454D3E] uppercase">
+                            Verdict: {match.finalVerdict || match.aiVerdict}
+                          </span>
+                          {match.state && (
+                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1C211C] text-[#B9BBAF] border border-[#454D3E]">
+                              {match.state}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] font-mono text-[#B9BBAF]">
+                          Match Heuristic: {Math.round(match.similarityScore * 100)}% (not proof of identity)
+                        </span>
+                      </div>
+
+                      <p className="text-xs sm:text-sm font-semibold text-[#F1F0E8]">
+                        "{match.text}"
+                      </p>
+
+                      <p className="text-[11px] text-[#B9BBAF]">{match.matchExplanation}</p>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                        <CommunitySupportButton
+                          claimId={match.claimId}
+                          initialSupportCount={match.supportCount || 0}
+                          initialUserSupported={Boolean(match.userSupported)}
+                          compact
+                        />
+
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {match.finalVerdict && (
+                            <Link
+                              href={`/claims/${match.claimId}`}
+                              target="_blank"
+                              className="px-3 py-1.5 rounded-lg bg-[#1C211C] hover:bg-[#2E352D] border border-[#454D3E] text-xs text-[#B9BBAF] hover:text-[#F1F0E8] inline-flex items-center gap-1"
+                            >
+                              <span>Inspect Report</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </Link>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleLinkToExistingClaim(match)}
+                            disabled={linkingClaimId !== null}
+                            className="px-3.5 py-1.5 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            {linkingClaimId === match.claimId ? (
+                              <>
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                <span>Linking...</span>
+                              </>
+                            ) : (
+                              <>
+                                <ThumbsUp className="w-3.5 h-3.5" />
+                                <span>Link &amp; +1 Support This Claim</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-[#323830]">
+                  <span className="text-[11px] text-[#B9BBAF]">
+                    None of these describe your exact claim?
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDuplicatePrompt(null)}
+                      className="px-3 py-1.5 rounded-lg border border-[#454D3E] bg-[#252A24] text-xs text-[#B9BBAF] hover:text-[#F1F0E8] cursor-pointer"
+                    >
+                      Edit Input
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        performDirectSubmission(
+                          activeTab === "TEXT"
+                            ? contextNotes.trim()
+                              ? `${claimText.trim()}\n\nAdditional Context: ${contextNotes.trim()}`
+                              : claimText.trim()
+                            : contextNotes.trim() || null
+                        )
+                      }
+                      disabled={loading}
+                      className="px-4 py-1.5 rounded-lg bg-[#2E352D] hover:bg-[#3A4338] border border-[#586353] text-xs font-semibold text-[#F1F0E8] cursor-pointer disabled:opacity-50"
+                    >
+                      {loading ? "Submitting..." : "Continue with Separate Submission"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Submit Action */}
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || checkingDuplicates || linkingClaimId !== null}
               className="w-full py-3 px-4 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs disabled:opacity-50"
             >
-              {loading ? (
+              {checkingDuplicates ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Ingesting Content & Enqueueing Pipeline...</span>
+                  <span>Checking Existing Verified &amp; Queued Claims...</span>
+                </>
+              ) : loading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Ingesting Content &amp; Enqueueing Pipeline...</span>
                 </>
               ) : (
                 <>

@@ -26,6 +26,7 @@ import {
   Copy,
   Check,
 } from "lucide-react";
+import { CommunitySupportButton } from "@/components/claims/CommunitySupportButton";
 
 const PIPELINE_STEPS = [
   {
@@ -828,7 +829,43 @@ export default function SubmissionResultPage({ params }) {
         </div>
 
         {data.claims.length === 0 ? (
-          isRejected ? (
+          data.linkedDuplicate?.canonicalClaim ? (
+            <div className="p-6 rounded-xl bg-[#1C211C] border border-[#454D3E] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#323830] pb-3">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-mono uppercase px-2.5 py-0.5 rounded bg-[#1E2E1C] text-[#A3D995] border border-[#375231] font-semibold">
+                    Linked Canonical Claim ({data.linkedDuplicate.matchType})
+                  </span>
+                  <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#252A24] border border-[#454D3E] text-[#B9BBAF]">
+                    Status: {data.linkedDuplicate.status}
+                  </span>
+                </div>
+                {data.linkedDuplicate.canonicalClaim.finalVerdict && (
+                  <Link
+                    href={`/claims/${data.linkedDuplicate.canonicalClaim.id}`}
+                    className="text-xs font-semibold text-[#A3D995] hover:underline inline-flex items-center gap-1"
+                  >
+                    <span>View Verified Public Report</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-sm font-bold text-[#F1F0E8]">
+                  "{data.linkedDuplicate.canonicalClaim.text}"
+                </p>
+                {data.linkedDuplicate.matchReason && (
+                  <p className="text-xs text-[#B9BBAF]">{data.linkedDuplicate.matchReason}</p>
+                )}
+              </div>
+
+              <CommunitySupportButton
+                claimId={data.linkedDuplicate.canonicalClaim.id}
+                initialSupportCount={data.linkedDuplicate.canonicalClaim.supportCount || 0}
+              />
+            </div>
+          ) : isRejected ? (
             <div className="p-10 text-center bg-[#281515]/60 border border-[#991B1B]/60 rounded-xl text-xs text-[#F0C0C0] space-y-2.5">
               <AlertCircle className="w-8 h-8 text-[#F87171] mx-auto" />
               <p className="font-semibold text-sm text-[#F1F0E8]">
@@ -921,6 +958,15 @@ export default function SubmissionResultPage({ params }) {
                         </span>
                       </div>
                     )}
+
+                    {claim.checkable &&
+                      ["AI_SUGGESTED", "IN_REVIEW", "ESCALATED", "PUBLISHED"].includes(data.status) && (
+                        <CommunitySupportButton
+                          claimId={claim.id}
+                          initialSupportCount={claim.supportCount || 0}
+                          compact
+                        />
+                      )}
                   </div>
                 </div>
 

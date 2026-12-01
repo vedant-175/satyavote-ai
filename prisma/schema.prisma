@@ -17,9 +17,11 @@ model User {
   tokenVersion   Int            @default(1)
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
-  reviewedClaims Claim[]        @relation("ReviewedClaims")
-  reviewActions  ReviewAction[] @relation("ReviewerActions")
-  submissions    Submission[]   @relation("UserSubmissions")
+  reviewedClaims     Claim[]          @relation("ReviewedClaims")
+  reviewActions      ReviewAction[]   @relation("ReviewerActions")
+  submissions        Submission[]     @relation("UserSubmissions")
+  reviewedDuplicates DuplicateClaim[] @relation("DuplicateReviewedBy")
+  claimSupports      ClaimSupport[]   @relation("UserClaimSupports")
 
   @@index([role])
 }
@@ -43,6 +45,7 @@ model Submission {
   imageAnalysis   ImageAnalysis?
   pipelineRuns    PipelineRun[]
   pipelineJobs    PipelineJob[]
+  duplicateLinks  DuplicateClaim[] @relation("OriginalSubmissionDuplicates")
   submitter       User?            @relation("UserSubmissions", fields: [submitterId], references: [id])
 
   @@index([status])
@@ -81,9 +84,11 @@ model Claim {
   matchedClaim    Claim?         @relation("ClaimMatches", fields: [matchedClaimId], references: [id])
   matches         Claim[]        @relation("ClaimMatches")
   reviewedBy      User?          @relation("ReviewedClaims", fields: [reviewedById], references: [id])
-  submission      Submission     @relation(fields: [submissionId], references: [id], onDelete: Cascade)
-  evidence        Evidence[]
-  reviewActions   ReviewAction[]
+  submission           Submission       @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  evidence             Evidence[]
+  reviewActions        ReviewAction[]
+  duplicateSubmissions DuplicateClaim[] @relation("CanonicalClaimDuplicates")
+  supports             ClaimSupport[]   @relation("ClaimSupports")
 
   @@index([submissionId])
   @@index([aiVerdict])
@@ -242,6 +247,43 @@ model RateLimitBucket {
   expiresAt   DateTime
 
   @@index([expiresAt])
+}
+
+model DuplicateClaim {
+  id                   String     @id @default(cuid())
+  originalSubmissionId String
+  canonicalClaimId     String
+  similarityScore      Float
+  matchType            String
+  matchReason          String?
+  status               String     @default("PENDING_CONFIRMATION")
+  reviewedById         String?
+  reviewedAt           DateTime?
+  reviewNote           String?
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
+  originalSubmission   Submission @relation("OriginalSubmissionDuplicates", fields: [originalSubmissionId], references: [id], onDelete: Cascade)
+  canonicalClaim       Claim      @relation("CanonicalClaimDuplicates", fields: [canonicalClaimId], references: [id], onDelete: Cascade)
+  reviewedBy           User?      @relation("DuplicateReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([originalSubmissionId, canonicalClaimId])
+  @@index([originalSubmissionId])
+  @@index([canonicalClaimId])
+  @@index([status])
+}
+
+model ClaimSupport {
+  id        String   @id @default(cuid())
+  claimId   String
+  userId    String
+  createdAt DateTime @default(now())
+  claim     Claim    @relation("ClaimSupports", fields: [claimId], references: [id], onDelete: Cascade)
+  user      User     @relation("UserClaimSupports", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, claimId])
+  @@index([claimId])
+  @@index([userId])
+  @@index([createdAt])
 }
 
 enum Role {

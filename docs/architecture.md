@@ -64,7 +64,12 @@ Every sensitive endpoint enforces authorization inside the server handler or its
 | `GET /api/submitter/submissions` | `401 Unauthorized` | Own paginated submissions | `403 Forbidden` | `SUBMISSION` (15 / 60s) |
 | `POST /api/pipeline/run` | `401 Unauthorized` | Own `RECEIVED`/`FAILED` retry only (`force` blocked `403`) | Stalled/failed only (blocked on `PUBLISHED`/`REJECTED`) | `PIPELINE` (6 / 60s per user & IP) |
 | `POST /api/pipeline/worker` | `401` unless valid `CRON_SECRET` Bearer | `401` without `CRON_SECRET` | `401` without `CRON_SECRET` | `CRON_SECRET` |
+| `POST /api/claims/check-duplicates` | `401 Unauthorized` | Allowed (`REVIEWER`/`SUBMITTER`) | Allowed | `SUBMISSION` (15 / 60s) |
+| `POST /api/submissions/link-duplicate` | `401 Unauthorized` | Allowed (`submitterId = user.id`) | `403 Forbidden` | `SUBMISSION` (15 / 60s) |
+| `GET /api/claims/[id]/support` | Public count only | Allowed (incl. own vote) | Allowed | `PUBLIC_CLAIMS` (60 / 60s) |
+| `POST / DELETE /api/claims/[id]/support` | `401 Unauthorized` | Allowed (1 vote per user/claim) | Allowed | `SUPPORT` (30 / 60s) |
 | `GET /api/reviewer/queue` | `401 Unauthorized` | `403 Forbidden` | Allowed (DB paginated) | `REVIEWER` (60 / 60s) |
+| `GET / PATCH /api/reviewer/duplicates` | `401 Unauthorized` | `403 Forbidden` | Allowed (`CONFIRM`/`UNLINK`/`DISMISS`) | `REVIEWER` (60 / 60s) |
 | `GET /api/reviewer/claims/[id]` | `401 Unauthorized` | `403 Forbidden` | Allowed | `REVIEWER` (60 / 60s) |
 | `POST /api/reviewer/claims/[id]/adjudicate` | `401 Unauthorized` | `403 Forbidden` | Allowed (version lock + evidence gate) | `REVIEWER` (60 / 60s) |
 | `GET /api/claims` | Public (`finalVerdict & publishedAt != null`) | Public | Public | `PUBLIC_CLAIMS` (60 / 60s) |

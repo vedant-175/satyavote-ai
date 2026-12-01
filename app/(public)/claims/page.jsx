@@ -27,30 +27,13 @@ export default function PublicClaimsPage() {
   const [state, setState] = useState("ALL");
   const [sort, setSort] = useState("recency");
   const [copiedId, setCopiedId] = useState(null);
-  const [currentUser, setCurrentUser] = useState(null);
-
-  useEffect(() => {
-    async function loadUserSession() {
-      try {
-        const res = await fetch("/api/auth/session");
-        if (res.ok) {
-          const session = await res.json();
-          if (session?.user?.role) {
-            setCurrentUser(session.user);
-          }
-        }
-      } catch {
-        // Unauthenticated visitor
-      }
-    }
-    loadUserSession();
-  }, []);
 
   const fetchClaims = async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams({
         sort,
+        view: "card",
         limit: "40",
       });
       if (search.trim()) params.set("search", search.trim());

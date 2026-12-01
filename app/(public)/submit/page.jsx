@@ -137,7 +137,6 @@ export default function SubmitPage() {
   const [linkingClaimId, setLinkingClaimId] = useState(null);
   const [errorMessage, setErrorMessage] = useState(null);
   const [submittedData, setSubmittedData] = useState(null);
-  const [checkingAuth, setCheckingAuth] = useState(true);
 
   useEffect(() => {
     async function verifyCitizenAccess() {
@@ -160,8 +159,6 @@ export default function SubmitPage() {
       } catch {
         router.replace("/login?callbackUrl=/submit");
         return;
-      } finally {
-        setCheckingAuth(false);
       }
     }
     verifyCitizenAccess();
@@ -442,15 +439,6 @@ export default function SubmitPage() {
       setLinkingClaimId(null);
     }
   };
-
-  if (checkingAuth) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center p-16 space-y-3">
-        <Loader2 className="w-8 h-8 animate-spin text-[#A3D995]" />
-        <p className="text-xs text-[#B9BBAF] font-mono">Verifying Citizen Submitter authorization...</p>
-      </div>
-    );
-  }
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10 w-full space-y-8 text-[#F1F0E8]">

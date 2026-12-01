@@ -15,10 +15,6 @@ import {
 export async function GET(req) {
   try {
     const clientIp = getClientIp(req);
-    const rateLimit = await checkRateLimit(`claims:${clientIp}`, RATE_LIMIT_POLICIES.PUBLIC_CLAIMS);
-    if (!rateLimit.success) {
-      return buildRateLimitErrorResponse(NextResponse, rateLimit);
-    }
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search")?.trim();
     const verdict = searchParams.get("verdict");
@@ -26,6 +22,7 @@ export async function GET(req) {
     const state = searchParams.get("state");
     const language = searchParams.get("language");
     const sort = searchParams.get("sort") || "recency";
+    const view = searchParams.get("view") || "full";
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
     const limit = Math.min(50, Math.max(1, parseInt(searchParams.get("limit") || "20", 10)));
 
@@ -72,8 +69,36 @@ export async function GET(req) {
       orderBy = { publishedAt: "asc" };
     }
 
-    const [total, claims] = await Promise.all([
-      prisma.claim.count({ where }),
+    const isCardView = view === "card";
+    const evidenceSelect = isCardView
+      ? {
+          id: true,
+          sourceName: true,
+          url: true,
+          title: true,
+          stance: true,
+        }
+      : {
+          id: true,
+          kind: true,
+          sourceName: true,
+          url: true,
+          canonicalUrl: true,
+          actualHostname: true,
+          publisher: true,
+          title: true,
+          snippet: true,
+          exactPassage: true,
+          stance: true,
+          retrievedAt: true,
+          publicationTimestamp: true,
+          contentHash: true,
+          retrievalStatus: true,
+          sourceAuthority: true,
+        };
+
+    const [rateLimit, claims] = await Promise.all([
+      checkRateLimit(`claims:${clientIp}`, RATE_LIMIT_POLICIES.PUBLIC_CLAIMS),
       prisma.claim.findMany({
         where,
         select: {
@@ -96,25 +121,9 @@ export async function GET(req) {
             select: { id: true, type: true, url: true, createdAt: true },
           },
           evidence: {
-            select: {
-              id: true,
-              kind: true,
-              sourceName: true,
-              url: true,
-              canonicalUrl: true,
-              actualHostname: true,
-              publisher: true,
-              title: true,
-              snippet: true,
-              exactPassage: true,
-              stance: true,
-              retrievedAt: true,
-              publicationTimestamp: true,
-              contentHash: true,
-              retrievalStatus: true,
-              sourceAuthority: true,
-            },
+            select: evidenceSelect,
             orderBy: { createdAt: "asc" },
+            ...(isCardView ? { take: 4 } : {}),
           },
           reviewedBy: {
             select: { name: true, role: true },
@@ -128,6 +137,15 @@ export async function GET(req) {
         take: limit,
       }),
     ]);
+
+    if (!rateLimit.success) {
+      return buildRateLimitErrorResponse(NextResponse, rateLimit);
+    }
+
+    const total =
+      page === 1 && claims.length < limit
+        ? claims.length
+        : await prisma.claim.count({ where });
 
     const enrichedClaims = claims.map(({ _count, ...rest }) => ({
       ...rest,

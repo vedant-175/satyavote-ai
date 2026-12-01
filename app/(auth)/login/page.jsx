@@ -153,16 +153,14 @@ function AuthComponent() {
     }
   };
 
-  // 1-Click Demo Login Trigger with smooth transition
+  // 1-Click Demo Login Trigger (immediate, no artificial delay)
   const handleDemoLogin = (demoEmail, demoPassword, role) => {
-    if (loadingDemo) return;
+    if (loadingDemo || loading) return;
     setError(null);
     setLoadingDemo(true);
-
-    setTimeout(() => {
+    handleLogin(undefined, demoEmail, demoPassword, role).finally(() => {
       setLoadingDemo(false);
-      handleLogin(undefined, demoEmail, demoPassword, role);
-    }, 600);
+    });
   };
 
   return (

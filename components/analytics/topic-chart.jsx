@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useMemo } from "react";
 import {
   BarChart,
   Bar,
@@ -21,12 +21,6 @@ function formatShortCategory(label) {
 }
 
 export function TopicChart({ data = [] }) {
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
   const chartData = useMemo(
     () =>
       (data || [])
@@ -38,10 +32,6 @@ export function TopicChart({ data = [] }) {
         })),
     [data]
   );
-
-  if (!mounted) {
-    return <div className="h-68 w-full" aria-hidden="true" />;
-  }
 
   if (chartData.length === 0) {
     return (
@@ -68,7 +58,7 @@ export function TopicChart({ data = [] }) {
 
   return (
     <div className="w-full h-72">
-      <ResponsiveContainer width="100%" height="100%">
+      <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 420, height: 260 }}>
         <BarChart
           data={chartData}
           margin={{ top: 12, right: 12, left: -18, bottom: 20 }}

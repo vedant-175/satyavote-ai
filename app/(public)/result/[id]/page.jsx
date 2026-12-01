@@ -1,14 +1,20 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/security/rbac";
-import { getAuthorizedSubmissionDetail } from "@/lib/submissions/service";
+import {
+  fetchSubmissionForAuthorizedDetail,
+  getAuthorizedSubmissionDetail,
+} from "@/lib/submissions/service";
 import { ResultClient } from "./result-client";
 
 export const dynamic = "force-dynamic";
 
 export default async function SubmissionResultPage({ params }) {
   const { id } = await params;
-  const user = await getCurrentUser();
-  const result = await getAuthorizedSubmissionDetail({ id, user });
+  const [user, preloadedSubmission] = await Promise.all([
+    getCurrentUser(),
+    fetchSubmissionForAuthorizedDetail(id),
+  ]);
+  const result = await getAuthorizedSubmissionDetail({ id, user, preloadedSubmission });
 
   if (result.status === 401 && !user) {
     redirect(`/login?callbackUrl=/result/${id}`);

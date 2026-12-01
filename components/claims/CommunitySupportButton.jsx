@@ -26,27 +26,33 @@ function getSharedAuthState() {
 export function CommunitySupportButton({
   claimId,
   initialSupportCount = 0,
-  initialUserSupported = false,
+  initialUserSupported,
+  initialAuthenticated,
   compact = false,
 }) {
   const [supportCount, setSupportCount] = useState(initialSupportCount);
-  const [userSupported, setUserSupported] = useState(initialUserSupported);
-  const [isAuthenticated, setIsAuthenticated] = useState(null);
+  const [userSupported, setUserSupported] = useState(Boolean(initialUserSupported));
+  const [isAuthenticated, setIsAuthenticated] = useState(
+    initialAuthenticated !== undefined ? Boolean(initialAuthenticated) : null
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
+  const hasPreloadedAuth = initialAuthenticated !== undefined;
+  const hasPreloadedSupport = initialUserSupported !== undefined;
+
   useEffect(() => {
+    if ((hasPreloadedAuth && hasPreloadedSupport) || !claimId) return;
     let active = true;
     async function hydrate() {
-      if (!claimId) return;
       try {
         const [authed, supRes] = await Promise.all([
-          getSharedAuthState(),
-          fetch(`/api/claims/${claimId}/support`),
+          hasPreloadedAuth ? Promise.resolve(Boolean(initialAuthenticated)) : getSharedAuthState(),
+          hasPreloadedSupport ? Promise.resolve(null) : fetch(`/api/claims/${claimId}/support`),
         ]);
         if (!active) return;
         setIsAuthenticated(authed);
-        if (supRes.ok) {
+        if (supRes && supRes.ok) {
           const supJson = await supRes.json();
           if (supJson?.data) {
             setSupportCount(supJson.data.supportCount ?? initialSupportCount);
@@ -61,7 +67,7 @@ export function CommunitySupportButton({
     return () => {
       active = false;
     };
-  }, [claimId, initialSupportCount]);
+  }, [claimId, initialSupportCount, initialAuthenticated, hasPreloadedAuth, hasPreloadedSupport]);
 
   const handleToggleSupport = async () => {
     if (!claimId || loading) return;

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useMemo } from "react";
 import {
   BarChart,
   Bar,
@@ -12,12 +12,6 @@ import {
 } from "recharts";
 
 export function StateChart({ data = [] }) {
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
   const chartData = useMemo(
     () =>
       (data || [])
@@ -29,10 +23,6 @@ export function StateChart({ data = [] }) {
         })),
     [data]
   );
-
-  if (!mounted) {
-    return <div className="h-56 w-full" aria-hidden="true" />;
-  }
 
   if (chartData.length === 0) {
     return (
@@ -59,7 +49,7 @@ export function StateChart({ data = [] }) {
 
   return (
     <div className="w-full h-56">
-      <ResponsiveContainer width="100%" height="100%">
+      <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 420, height: 220 }}>
         <BarChart
           data={chartData}
           layout="vertical"

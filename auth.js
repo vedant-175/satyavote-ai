@@ -83,8 +83,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         return token;
       }
 
-      // Periodically sync role & tokenVersion from DB (15s TTL avoids redundant DB hops per nav)
-      const shouldSync = !token?.syncedAt || Date.now() - Number(token.syncedAt) > 15000;
+      // Periodically sync role & tokenVersion from DB (5m TTL avoids duplicate DB hops alongside getCurrentUser)
+      const shouldSync = !token?.syncedAt || Date.now() - Number(token.syncedAt) > 300000;
       if (token?.id && shouldSync) {
         try {
           const dbUser = await prisma.user.findUnique({

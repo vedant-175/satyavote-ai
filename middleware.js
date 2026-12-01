@@ -10,5 +10,7 @@ export const config = {
     "/submit",
     "/dashboard/:path*",
     "/dashboard",
+    "/settings/:path*",
+    "/settings",
   ],
 };

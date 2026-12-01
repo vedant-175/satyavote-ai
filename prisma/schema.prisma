@@ -19,9 +19,10 @@ model User {
   updatedAt      DateTime       @updatedAt
   reviewedClaims     Claim[]          @relation("ReviewedClaims")
   reviewActions      ReviewAction[]   @relation("ReviewerActions")
-  submissions        Submission[]     @relation("UserSubmissions")
-  reviewedDuplicates DuplicateClaim[] @relation("DuplicateReviewedBy")
-  claimSupports      ClaimSupport[]   @relation("UserClaimSupports")
+  submissions        Submission[]         @relation("UserSubmissions")
+  reviewedDuplicates DuplicateClaim[]     @relation("DuplicateReviewedBy")
+  claimSupports      ClaimSupport[]       @relation("UserClaimSupports")
+  passwordResetTokens PasswordResetToken[] @relation("UserPasswordResetTokens")
 
   @@index([role])
 }
@@ -284,6 +285,20 @@ model ClaimSupport {
   @@index([claimId])
   @@index([userId])
   @@index([createdAt])
+}
+
+model PasswordResetToken {
+  id          String    @id @default(cuid())
+  userId      String
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  requestedIp String?
+  createdAt   DateTime  @default(now())
+  user        User      @relation("UserPasswordResetTokens", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 enum Role {

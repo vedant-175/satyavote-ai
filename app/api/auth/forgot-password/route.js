@@ -1,0 +1,74 @@
+import { NextResponse } from "next/server";
+import {
+  checkRateLimit,
+  getClientIp,
+  RATE_LIMIT_POLICIES,
+  buildRateLimitErrorResponse,
+} from "@/lib/security/rate-limit";
+import {
+  forgotPasswordSchema,
+  requestPasswordReset,
+  resolveAppBaseUrl,
+} from "@/lib/security/password";
+
+/**
+ * POST /api/auth/forgot-password
+ * Requests a single-use password reset token without revealing account existence.
+ */
+export async function POST(req) {
+  try {
+    const clientIp = getClientIp(req);
+    const body = await req.json().catch(() => null);
+    const parsed = forgotPasswordSchema.safeParse(body);
+
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "VALIDATION_ERROR",
+            message: parsed.error.issues[0]?.message || "Please provide a valid email address.",
+          },
+        },
+        { status: 400 }
+      );
+    }
+
+    const normalizedEmail = parsed.data.email.toLowerCase();
+    const [ipLimit, emailLimit] = await Promise.all([
+      checkRateLimit(`pw-reset:ip:${clientIp}`, RATE_LIMIT_POLICIES.PASSWORD_RESET),
+      checkRateLimit(`pw-reset:email:${normalizedEmail}`, RATE_LIMIT_POLICIES.PASSWORD_RESET),
+    ]);
+
+    if (!ipLimit.success || !emailLimit.success) {
+      const blocked = !ipLimit.success ? ipLimit : emailLimit;
+      return buildRateLimitErrorResponse(
+        NextResponse,
+        blocked,
+        "Too many password reset requests. Please try again later."
+      );
+    }
+
+    const baseUrl = resolveAppBaseUrl(req);
+    const result = await requestPasswordReset({
+      email: normalizedEmail,
+      baseUrl,
+      clientIp,
+    });
+
+    return NextResponse.json({
+      status: "success",
+      data: {
+        message:
+          "If an account exists for that email address, password reset instructions have been issued.",
+        delivered: result.delivered,
+        ...(result.devPreviewResetUrl ? { devPreviewResetUrl: result.devPreviewResetUrl } : {}),
+      },
+    });
+  } catch (err) {
+    console.error("[ForgotPassword POST] Error:", err);
+    return NextResponse.json(
+      { error: { code: "INTERNAL_ERROR", message: "Unable to process password reset request." } },
+      { status: 500 }
+    );
+  }
+}

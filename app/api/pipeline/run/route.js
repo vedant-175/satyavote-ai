@@ -16,7 +16,7 @@ export const maxDuration = 60;
  */
 export async function POST(req) {
   try {
-    const { user, errorResponse } = await enforceRbac(["SUBMITTER", "REVIEWER", "ADMIN"]);
+    const { user, errorResponse } = await enforceRbac(["SUBMITTER", "REVIEWER"]);
     if (errorResponse) return errorResponse;
 
     const clientIp = getClientIp(req);

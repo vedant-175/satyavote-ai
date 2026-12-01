@@ -54,22 +54,21 @@
 
 Every sensitive endpoint enforces authorization inside the server handler or its backing service layer (middleware is defense-in-depth only).
 
-| Endpoint | Anonymous | SUBMITTER | REVIEWER | ADMIN | Rate Limit Policy |
-|---|---|---|---|---|---|
-| `POST /api/auth/register` | Allowed (creates `SUBMITTER` only) | Allowed | Allowed | Allowed | `REGISTER` (5 / 15m per IP) |
-| `POST /api/submissions` | `401 Unauthorized` | Allowed (`submitterId = user.id`) | `403 Forbidden` | Allowed | `UPLOAD` (10 / 60s) or `SUBMISSION` (15 / 60s) |
-| `GET /api/submissions` | `401 Unauthorized` | Own submissions only (`page <= 50`) | Workflow statuses only | All (paginated) | `SUBMISSION` (15 / 60s) |
-| `GET /api/submissions/[id]` | `PUBLISHED` sanitized view only (`401` otherwise) | Own submission (`404` for other/missing IDs) | Workflow-eligible only (`403` on raw drafts) | Full access | Authenticated session |
-| `GET /api/submissions/[id]/image` | `401 Unauthorized` | Owner only (`404` otherwise) | Workflow-eligible only | Allowed | Authenticated session |
-| `GET /api/submitter/submissions` | `401 Unauthorized` | Own paginated submissions | `403 Forbidden` | Own submissions | `SUBMISSION` (15 / 60s) |
-| `POST /api/pipeline/run` | `401 Unauthorized` | Own `RECEIVED`/`FAILED` retry only (`force` blocked `403`) | Stalled/failed only (blocked on `PUBLISHED`/`REJECTED`) | Unfinalized recovery only | `PIPELINE` (6 / 60s per user & IP) |
-| `POST /api/pipeline/worker` | `401` unless valid `CRON_SECRET` Bearer | `403 Forbidden` | `403 Forbidden` | Allowed | `CRON_SECRET` / `ADMIN` |
-| `GET /api/reviewer/queue` | `401 Unauthorized` | `403 Forbidden` | Allowed (DB paginated) | Allowed | `REVIEWER` (60 / 60s) |
-| `GET /api/reviewer/claims/[id]` | `401 Unauthorized` | `403 Forbidden` | Allowed | Allowed | `REVIEWER` (60 / 60s) |
-| `POST /api/reviewer/claims/[id]/adjudicate` | `401 Unauthorized` | `403 Forbidden` | Allowed (version lock + evidence gate) | Allowed | `REVIEWER` (60 / 60s) |
-| `GET /api/admin/*`, `PATCH /api/admin/*` | `401 Unauthorized` | `403 Forbidden` | `403 Forbidden` | Allowed | `ADMIN` (60 / 60s) |
-| `GET /api/claims` | Public (`finalVerdict & publishedAt != null`) | Public | Public | Public | `PUBLIC_CLAIMS` (60 / 60s) |
-| `GET /api/analytics` | Public (non-demo observations only) | Public | Public | Public | `PUBLIC_ANALYTICS` (60 / 60s) |
+| Endpoint | Anonymous | SUBMITTER | REVIEWER | Rate Limit Policy |
+|---|---|---|---|---|
+| `POST /api/auth/register` | Allowed (creates `SUBMITTER` only) | Allowed | Allowed | `REGISTER` (5 / 15m per IP) |
+| `POST /api/submissions` | `401 Unauthorized` | Allowed (`submitterId = user.id`) | Allowed | `UPLOAD` (10 / 60s) or `SUBMISSION` (15 / 60s) |
+| `GET /api/submissions` | `401 Unauthorized` | Own submissions only (`page <= 50`) | Workflow statuses only | `SUBMISSION` (15 / 60s) |
+| `GET /api/submissions/[id]` | `PUBLISHED` sanitized view only (`401` otherwise) | Own submission (`404` for other/missing IDs) | Workflow-eligible only (`403` on raw drafts) | Authenticated session |
+| `GET /api/submissions/[id]/image` | `401 Unauthorized` | Owner only (`404` otherwise) | Workflow-eligible only | Authenticated session |
+| `GET /api/submitter/submissions` | `401 Unauthorized` | Own paginated submissions | `403 Forbidden` | `SUBMISSION` (15 / 60s) |
+| `POST /api/pipeline/run` | `401 Unauthorized` | Own `RECEIVED`/`FAILED` retry only (`force` blocked `403`) | Stalled/failed only (blocked on `PUBLISHED`/`REJECTED`) | `PIPELINE` (6 / 60s per user & IP) |
+| `POST /api/pipeline/worker` | `401` unless valid `CRON_SECRET` Bearer | `401` without `CRON_SECRET` | `401` without `CRON_SECRET` | `CRON_SECRET` |
+| `GET /api/reviewer/queue` | `401 Unauthorized` | `403 Forbidden` | Allowed (DB paginated) | `REVIEWER` (60 / 60s) |
+| `GET /api/reviewer/claims/[id]` | `401 Unauthorized` | `403 Forbidden` | Allowed | `REVIEWER` (60 / 60s) |
+| `POST /api/reviewer/claims/[id]/adjudicate` | `401 Unauthorized` | `403 Forbidden` | Allowed (version lock + evidence gate) | `REVIEWER` (60 / 60s) |
+| `GET /api/claims` | Public (`finalVerdict & publishedAt != null`) | Public | Public | `PUBLIC_CLAIMS` (60 / 60s) |
+| `GET /api/analytics` | Public (non-demo observations only) | Public | Public | `PUBLIC_ANALYTICS` (60 / 60s) |
 
 ---
 

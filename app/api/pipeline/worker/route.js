@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/security/rbac";
 import { recoverPendingPipelineJobs } from "@/lib/pipeline/queue";
 
 export const maxDuration = 60;
@@ -10,19 +9,10 @@ async function handleWorkerRequest(req) {
   const isCronAuthorized = Boolean(cronSecret && authHeader === `Bearer ${cronSecret}`);
 
   if (!isCronAuthorized) {
-    const user = await getCurrentUser();
-    if (!user) {
-      return NextResponse.json(
-        { error: { code: "UNAUTHORIZED", message: "Worker authentication required." } },
-        { status: 401 }
-      );
-    }
-    if (user.role !== "ADMIN") {
-      return NextResponse.json(
-        { error: { code: "FORBIDDEN", message: "Admin or cron secret authorization required." } },
-        { status: 403 }
-      );
-    }
+    return NextResponse.json(
+      { error: { code: "UNAUTHORIZED", message: "Valid CRON_SECRET Bearer token required." } },
+      { status: 401 }
+    );
   }
 
   try {
@@ -50,7 +40,7 @@ async function handleWorkerRequest(req) {
 }
 
 /**
- * GET /api/pipeline/worker (Vercel Scheduled Cron entrypoint) & POST /api/pipeline/worker (Admin/Manual trigger)
+ * GET /api/pipeline/worker & POST /api/pipeline/worker (Vercel Scheduled Cron entrypoint)
  * Drains pending, backoff-ready FAILED, and stale RUNNING PipelineJob records.
  */
 export async function GET(req) {

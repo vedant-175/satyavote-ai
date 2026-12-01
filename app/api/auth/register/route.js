@@ -40,7 +40,7 @@ const registerSchema = z
 /**
  * POST /api/auth/register
  * Registers a new citizen user account with strict SUBMITTER role sandboxing.
- * Privileged roles (REVIEWER, ADMIN) can never be self-assigned.
+ * Privileged roles (REVIEWER) can never be self-assigned.
  */
 export async function POST(req) {
   try {

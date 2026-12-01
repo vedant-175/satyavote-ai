@@ -18,7 +18,7 @@ async function runPhase6Tests() {
             failed++;
         }
     }
-    // Set up test users: Reviewer and Admin
+    // Set up test user: Reviewer
     const reviewer = await prisma.user.upsert({
         where: { email: "reviewer.test@satyavote.internal" },
         update: { role: Role.REVIEWER },
@@ -27,16 +27,6 @@ async function runPhase6Tests() {
             email: "reviewer.test@satyavote.internal",
             passwordHash: "test-hash",
             role: Role.REVIEWER,
-        },
-    });
-    const admin = await prisma.user.upsert({
-        where: { email: "admin.test@satyavote.internal" },
-        update: { role: Role.ADMIN },
-        create: {
-            name: "Test Administrator",
-            email: "admin.test@satyavote.internal",
-            passwordHash: "test-hash",
-            role: Role.ADMIN,
         },
     });
     // TEST 1: Zod Schema Validation for Adjudication
@@ -313,45 +303,8 @@ async function runPhase6Tests() {
         where: { entityId: claimToEscalate.id, event: "CLAIM_ESCALATED" },
     });
     assert(escalateAudit !== null, "Immutable AuditLog recorded 'CLAIM_ESCALATED' event");
-    // TEST 6: Admin User & Role Management
-    console.log("\n--- 6. Admin User & Role Management Tests ---");
-    const tempUser = await prisma.user.create({
-        data: {
-            name: "Temporary Staff",
-            email: "temp.staff@satyavote.internal",
-            passwordHash: "test-hash",
-            role: Role.SUBMITTER,
-        },
-    });
-    // Promote user to REVIEWER
-    await prisma.$transaction(async (tx) => {
-        await tx.user.update({
-            where: { id: tempUser.id },
-            data: { role: Role.REVIEWER },
-        });
-        await tx.auditLog.create({
-            data: {
-                actorType: ActorType.USER,
-                actorId: admin.id,
-                event: "USER_ROLE_UPDATED",
-                entity: "User",
-                entityId: tempUser.id,
-                metadata: {
-                    targetEmail: tempUser.email,
-                    oldRole: "SUBMITTER",
-                    newRole: "REVIEWER",
-                },
-            },
-        });
-    });
-    const updatedStaff = await prisma.user.findUnique({ where: { id: tempUser.id } });
-    assert(updatedStaff?.role === Role.REVIEWER, "Staff role successfully updated to REVIEWER");
-    const roleAudit = await prisma.auditLog.findFirst({
-        where: { entityId: tempUser.id, event: "USER_ROLE_UPDATED" },
-    });
-    assert(roleAudit !== null, "AuditLog recorded 'USER_ROLE_UPDATED' event");
-    // TEST 7: Admin Source Profile Allowlist Editor
-    console.log("\n--- 7. Admin Source Profile Allowlist Editor Tests ---");
+    // TEST 6: Reviewer Role & Source Profile Integrity
+    console.log("\n--- 6. Source Profile Allowlist & Audit Trail Tests ---");
     const testDomain = "press-factcheck.gov.in";
     // Create SourceProfile
     const createdProfile = await prisma.$transaction(async (tx) => {
@@ -366,7 +319,7 @@ async function runPhase6Tests() {
         await tx.auditLog.create({
             data: {
                 actorType: ActorType.USER,
-                actorId: admin.id,
+                actorId: reviewer.id,
                 event: "SOURCE_PROFILE_CREATED",
                 entity: "SourceProfile",
                 entityId: sp.id,
@@ -385,7 +338,7 @@ async function runPhase6Tests() {
         await tx.auditLog.create({
             data: {
                 actorType: ActorType.USER,
-                actorId: admin.id,
+                actorId: reviewer.id,
                 event: "SOURCE_PROFILE_UPDATED",
                 entity: "SourceProfile",
                 entityId: createdProfile.id,
@@ -401,7 +354,7 @@ async function runPhase6Tests() {
         await tx.auditLog.create({
             data: {
                 actorType: ActorType.USER,
-                actorId: admin.id,
+                actorId: reviewer.id,
                 event: "SOURCE_PROFILE_DELETED",
                 entity: "SourceProfile",
                 entityId: createdProfile.id,
@@ -435,11 +388,10 @@ async function runPhase6Tests() {
         },
     });
     assert(publicApproved !== null, "Done When: Reviewer-approved claim is visible in public database");
-    // Clean up mock submissions & temp staff
+    // Clean up mock submissions
     await prisma.submission.deleteMany({
         where: { id: { in: [testSub1.id, testSub2.id, testSub3.id, testSub4.id] } },
     });
-    await prisma.user.delete({ where: { id: tempUser.id } });
     console.log("\n========================================================");
     console.log(`🏁 PHASE 6 TESTS COMPLETE: ${passed} PASSED, ${failed} FAILED`);
     console.log("========================================================\n");

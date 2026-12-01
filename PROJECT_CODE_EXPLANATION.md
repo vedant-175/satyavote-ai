@@ -23,7 +23,7 @@ The project is structured into four distinct, cohesive modules designed so every
 
 | Module | Module Name | Team Member | Primary Files | Main Responsibilities |
 | :--- | :--- | :--- | :--- | :--- |
-| **Module 1** | **Authentication, RBAC & Admin Management** | **Vaishnavi** | `auth.js`<br>`auth.config.js`<br>`middleware.js`<br>`lib/security/rbac.js`<br>`app/(auth)/login/page.jsx`<br>`app/(admin)/admin/page.jsx`<br>`app/api/admin/**` | User credentials login/logout via NextAuth v5, role checks (`SUBMITTER`, `REVIEWER`, `ADMIN`), route protection middleware, admin dashboard, user role management, source allowlist, and audit logs. |
+| **Module 1** | **Authentication & Role-Based Access Control (RBAC)** | **Vaishnavi** | `auth.js`<br>`auth.config.js`<br>`middleware.js`<br>`lib/security/rbac.js`<br>`app/(auth)/login/page.jsx` | User credentials login/logout via NextAuth v5, strict role checks (`SUBMITTER`, `REVIEWER`), route protection middleware, and session token verification. |
 | **Module 2** | **Claim Submission & Ingestion** | **Sushmita** | `app/(public)/submit/page.jsx`<br>`app/(public)/result/[id]/page.jsx`<br>`app/api/submissions/route.js`<br>`app/api/submissions/[id]/route.js`<br>`lib/security/ssrf.js`<br>`lib/security/rate-limit.js` | Citizen intake form supporting text, news URLs, and images; client-side & server-side validation with Zod, SSRF protection against malicious internal URLs, IP rate limiting, and live pipeline status polling. |
 | **Module 3** | **Basic AI-Assisted Claim Analysis** | **Vedant** | `lib/pipeline/orchestrator.js`<br>`app/api/pipeline/run/route.js` | Preliminary claim analysis using official Election Commission of India (ECI) fact-checking rules or optional Google Gemini API; generates preliminary verdicts (`SUPPORTED`, `CONTRADICTED`, `MISLEADING`, `UNVERIFIED`), confidence scores, and grounded evidence citations. |
 | **Module 4** | **Human Review, Public Claims & Reporting** | **Ayush** | `app/(reviewer)/reviewer/page.jsx`<br>`app/(reviewer)/reviewer/claim/[id]/page.jsx`<br>`app/(public)/claims/page.jsx`<br>`app/(public)/claims/[id]/page.jsx`<br>`app/(public)/analytics/page.jsx`<br>`lib/reviewer/service.js`<br>`lib/analytics/stats.js` | Reviewer triage desk for adjudicating claims (`APPROVE`, `OVERRIDE`, `ESCALATE`); public searchable catalog of certified debunks; live analytics dashboard with real-time database counts. |
@@ -61,8 +61,6 @@ The project is structured into four distinct, cohesive modules designed so every
 ```
 satyavote-ai/
 ├── app/
-│   ├── (admin)/
-│   │   └── admin/page.jsx              # Module 1: Admin management dashboard
 │   ├── (auth)/
 │   │   └── login/page.jsx              # Module 1: Multi-role credentials login
 │   ├── (public)/
@@ -78,7 +76,6 @@ satyavote-ai/
 │   │       ├── page.jsx                # Module 4: Reviewer triage queue
 │   │       └── claim/[id]/page.jsx     # Module 4: Adjudication desk
 │   ├── api/
-│   │   ├── admin/                      # Module 1: Admin APIs (users, sources, audits)
 │   │   ├── analytics/                  # Module 4: Analytics data endpoint
 │   │   ├── auth/[...nextauth]/         # Module 1: NextAuth route handler
 │   │   ├── claims/                     # Module 4: Public claims search endpoint
@@ -156,7 +153,7 @@ satyavote-ai/
 | **Client Components** | Files starting with `"use client";` | Interactive components utilizing browser events and React hooks. |
 | **Route Handlers** | `app/api/**/route.js` | Backend REST API endpoints implementing `export async function GET/POST/PATCH/DELETE()`. |
 | **Route Protection (Middleware)** | `middleware.js`, `auth.config.js` | Intercepting incoming requests and redirecting unauthenticated or unauthorized users. |
-| **Role-Based Access Control** | `lib/security/rbac.js` | Enforcing role permissions (`SUBMITTER`, `REVIEWER`, `ADMIN`) on server endpoints. |
+| **Role-Based Access Control** | `lib/security/rbac.js` | Enforcing role permissions (`SUBMITTER`, `REVIEWER`) on server endpoints. |
 | **Database ORM (Prisma)** | `prisma/schema.prisma`, `lib/db/prisma.js` | Type-safe database queries and migrations targeting SQLite (`dev.db`). |
 | **Environment Variables** | `.env` | Storing sensitive values such as `DATABASE_URL` and `AUTH_SECRET`. |
 
@@ -200,18 +197,18 @@ sequenceDiagram
 
 ## 7. Viva Questions & Answers for Team Members
 
-### Module 1: Authentication, RBAC & Admin (Vaishnavi)
+### Module 1: Authentication & RBAC (Vaishnavi)
 
 **Q1: What authentication strategy does the platform use?**  
-**A:** We use **NextAuth.js v5 (Auth.js)** with the **Credentials Provider** and **JWT session strategy**. Users authenticate using email and password, which are verified against bcrypt salted hashes stored in SQLite.
+**A:** We use **NextAuth.js v5 (Auth.js)** with the **Credentials Provider** and **JWT session strategy**. Users authenticate using email and password, which are verified against bcrypt salted hashes stored in the database.
 
 **Q2: How is Role-Based Access Control (RBAC) enforced?**  
 **A:** RBAC is enforced on two layers:
-1. **Edge/Route Layer:** `middleware.js` and `auth.config.js` inspect the JWT token. If an unauthenticated user or non-admin attempts to access `/admin`, they are redirected to `/login` or `/unauthorized`.
-2. **API Handler Layer:** Route handlers call `enforceRbac(["ADMIN"])` from `lib/security/rbac.js`. It checks the session role and returns HTTP 401 (Unauthorized) or HTTP 403 (Forbidden) if privileges are insufficient.
+1. **Edge/Route Layer:** `middleware.js` and `auth.config.js` inspect the JWT token. If an unauthenticated user or non-reviewer attempts to access `/reviewer`, they are redirected to `/login` or `/unauthorized`.
+2. **API Handler Layer:** Route handlers call `enforceRbac(["REVIEWER"])` from `lib/security/rbac.js`. It checks the session role and returns HTTP 401 (Unauthorized) or HTTP 403 (Forbidden) if privileges are insufficient.
 
-**Q3: How does the Admin manage user roles?**  
-**A:** In `/admin`, the admin can view all registered users and change their role (`SUBMITTER`, `REVIEWER`, `ADMIN`) via a `PATCH /api/admin/users/[id]/role` request. The API includes a safety check that prevents demoting the last active administrator.
+**Q3: How is final publication (Stage 5) controlled without an Admin role?**  
+**A:** The AI verification engine validates election relevance, retrieves evidence, and sets a provisional `AI_SUGGESTED` verdict. Accredited **`REVIEWER`** accounts then approve or override claims at `/reviewer`, which certifies and publishes Stage 5 to `/claims`.
 
 ---
 
@@ -265,5 +262,4 @@ sequenceDiagram
 | Role | Email | Password | Allowed Access |
 | :--- | :--- | :--- | :--- |
 | **Citizen (SUBMITTER)** | `submitter@electionverify.org` | `Submitter@123` | Can submit claims on `/submit` and view submission status |
-| **ECI Reviewer (REVIEWER)** | `reviewer@electionverify.org` | `Reviewer@123` | Can access `/reviewer` queue and adjudicate claims |
-| **Chief Admin (ADMIN)** | `admin@electionverify.org` | `Admin@123` | Has full access to `/admin`, `/reviewer`, and user role management |
+| **ECI Reviewer (REVIEWER)** | `reviewer@electionverify.org` | `Reviewer@123` | Can access `/reviewer` queue and adjudicate/publish Stage 5 claims |

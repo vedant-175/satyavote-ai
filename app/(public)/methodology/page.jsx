@@ -65,7 +65,7 @@ export default function MethodologyPage() {
           </div>
           <div className="p-3.5 rounded-lg bg-[#1C211C] border border-[#454D3E] space-y-1">
             <span className="font-semibold text-[#C4A3F7] block">Transparent Audit Trail</span>
-            <span className="text-[#B9BBAF] text-[11px] leading-relaxed">All AI suggestions, human overrides, and administrative actions are logged immutably.</span>
+            <span className="text-[#B9BBAF] text-[11px] leading-relaxed">All AI suggestions, human overrides, and reviewer actions are logged immutably.</span>
           </div>
         </div>
       </section>

@@ -11,12 +11,12 @@ SatyaVote AI enables citizens to submit election-related news links, text claims
 
 ## 1. Key Architecture & Security Controls
 
-- **Citizen Privacy & API Authorization:** Strict server-side ownership and role isolation across `/api/submissions`, `/api/submissions/[id]`, `/api/submissions/[id]/image`, `/api/submitter/submissions`, `/api/pipeline/run`, `/api/reviewer/*`, and `/api/admin/*`. Unauthenticated callers only see sanitized `PUBLISHED` records; cross-citizen probing returns uniform non-leaking responses (`401`/`404`).
+- **Citizen Privacy & API Authorization:** Strict server-side ownership and role isolation across `/api/submissions`, `/api/submissions/[id]`, `/api/submissions/[id]/image`, `/api/submitter/submissions`, `/api/pipeline/run`, and `/api/reviewer/*`. Unauthenticated callers only see sanitized `PUBLISHED` records; cross-citizen probing returns uniform non-leaking responses (`401`/`404`).
 - **Evidence Provenance Pipeline:** Search hits from ECI, PIB, Google Fact Check, and Tavily web search are verified by exact publisher hostname (blocking lookalikes like `eci-gov-in.example.com`, `eci.gov.in.attacker.example`, `fakepib.in`), fetched through the SSRF-pinned `safeFetch` layer, extracted via Cheerio, and hashed via SHA-256 over retrieved text. Unretrieved leads stay `DISCOVERED_UNRETRIEVED` (`NEUTRAL`).
 - **Verification Engine V2.1 & Deterministic Arbitration:** Strict election-domain intake & auto-rejection gate (`lib/domain/election-scope.js`, preventing `userProvidedHint` from rescuing non-election images in `ocr.js`/`image/index.js`), atomic claim extraction (`claim-extraction.v2`) with zero 250-char fallback synthesis, English-only normalization gate, entity/date/location-aware evidence queries across ECI/PIB/Fact Check/Tavily, proposition-level evidence assessment (`lib/evidence/assess.js`), 5-tier Google Fact Check exact-claim scoring (`scoreFactCheckMatch`), syndicated wire copy clustering, image misattribution checks, and authoritative deterministic scoring (`lib/scoring/score.js`) with **no artificial confidence floors**, single-source certainty capping (`<= 0.74 < 0.80`), and `confidenceMeta` factor transparency on `/result/[id]`.
-- **Durable Background Job Queue:** Persistent PostgreSQL `PipelineJob` table (`PENDING` -> `RUNNING` -> `COMPLETED` | `FAILED` backoff retries -> `DEAD_LETTER`), idempotent stage tracking via `(submissionId, step, attempt)`, stale lease recovery, and authenticated worker endpoint `/api/pipeline/worker` (`CRON_SECRET` or `ADMIN`).
+- **Durable Background Job Queue:** Persistent PostgreSQL `PipelineJob` table (`PENDING` -> `RUNNING` -> `COMPLETED` | `FAILED` backoff retries -> `DEAD_LETTER`), idempotent stage tracking via `(submissionId, step, attempt)`, stale lease recovery, and authenticated worker endpoint `/api/pipeline/worker` (`CRON_SECRET`).
 - **Private Object Storage:** Binary image uploads (JPG/PNG/WEBP, 5 MB streamed limit, magic-byte & MIME verified) are stored in a **private** Supabase Storage bucket (`submission-images`) outside PostgreSQL and served solely through authenticated proxy `/api/submissions/[id]/image`.
-- **Distributed Rate Limiting & Auth Hardening:** Shared Supabase PostgreSQL `RateLimitBucket` rate limiter across serverless instances, `User.tokenVersion` session invalidation on role changes, fail-closed `AUTH_SECRET` (>= 32 chars) and `USE_MOCKS=false` runtime guards, and non-destructive seeding (`prisma/seed.js` refuses production).
+- **Distributed Rate Limiting & Auth Hardening:** Shared Supabase PostgreSQL `RateLimitBucket` rate limiter across serverless instances, `User.tokenVersion` session revocation sync, fail-closed `AUTH_SECRET` (>= 32 chars) and `USE_MOCKS=false` runtime guards, and non-destructive seeding (`prisma/seed.js` refuses production).
 - **Human Review Workbench & Public Analytics:** DB-paginated reviewer queue (`/reviewer`), optimistic `Claim.version` concurrency lock, mandatory retrieved-evidence gate for categorical approvals, append-only `ReviewAction` + `AuditLog` audit trails, and live non-demo analytics (`/analytics`).
 
 ---
@@ -30,11 +30,10 @@ SatyaVote AI enables citizens to submit election-related news links, text claims
 | `/analytics` | Public | Live database metrics (concordance, review turnaround, topic/state breakdown, failure counts) |
 | `/methodology` | Public | Verification methodology, ethics notice, and platform limitations |
 | `/login`, `/register` | Public | Submitter sign-in / registration and Fact-Check Reviewer sign-in |
-| `/dashboard` | Submitter / Admin | Personal submission tracker & metrics |
-| `/submit` | Submitter / Admin | Authenticated LINK / TEXT / IMAGE intake form |
-| `/result/[id]` | Owner / Reviewer / Admin (or Public if `PUBLISHED`) | Stepper progress, forensic summary, retry button (`FAILED`/`RECEIVED`), and cited evidence |
-| `/reviewer`, `/reviewer/claim/[id]` | Reviewer / Admin | DB-paginated priority review desk, provenance inspection, Approve / Override / Escalate |
-| `/admin` | Admin | User role management (invalidates active sessions on role change), source allowlist, audit logs |
+| `/dashboard` | Submitter | Personal submission tracker & metrics |
+| `/submit` | Submitter / Reviewer | Authenticated LINK / TEXT / IMAGE intake form |
+| `/result/[id]` | Owner / Reviewer (or Public if `PUBLISHED`) | Stepper progress, forensic summary, retry button (`FAILED`/`RECEIVED`), and cited evidence |
+| `/reviewer`, `/reviewer/claim/[id]` | Reviewer | DB-paginated priority review desk, provenance inspection, Approve / Override / Escalate |
 
 ---
 

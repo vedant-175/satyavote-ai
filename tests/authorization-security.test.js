@@ -4,7 +4,7 @@ import { GET as getSubmissionByIdRoute } from "../app/api/submissions/[id]/route
 import { GET as listSubmissionsRoute, POST as createSubmissionRoute } from "../app/api/submissions/route";
 import { POST as runPipelineRoute } from "../app/api/pipeline/run/route";
 import { GET as reviewerQueueRoute } from "../app/api/reviewer/queue/route";
-import { GET as adminAuditRoute } from "../app/api/admin/audit-logs/route";
+import { POST as workerRoute } from "../app/api/pipeline/worker/route";
 import { getAuthorizedSubmissionDetail, getAuthorizedSubmissionImage, getAuthorizedSubmissionsList, } from "../lib/submissions/service";
 import { authorizeAndExecutePipelineRun } from "../lib/pipeline/trigger-service";
 import { resolveAuthSecret, isMockModeAllowed } from "../lib/security/env";
@@ -34,9 +34,6 @@ async function runAuthorizationSecurityTests() {
     });
     const reviewer = await prisma.user.create({
         data: { name: "Reviewer Test", email: `rev.${ts}@test.local`, passwordHash: "h", role: "REVIEWER" },
-    });
-    const admin = await prisma.user.create({
-        data: { name: "Admin Test", email: `adm.${ts}@test.local`, passwordHash: "h", role: "ADMIN" },
     });
     const privateSubA = await prisma.submission.create({
         data: {
@@ -113,8 +110,8 @@ async function runAuthorizationSecurityTests() {
         assert(anonPipeline.status === 401, "Anonymous POST /api/pipeline/run rejected with 401");
         const anonReviewer = await reviewerQueueRoute(new NextRequest("http://localhost:3000/api/reviewer/queue"));
         assert(anonReviewer.status === 401, "Anonymous GET /api/reviewer/queue rejected with 401");
-        const anonAdmin = await adminAuditRoute(new NextRequest("http://localhost:3000/api/admin/audit-logs"));
-        assert(anonAdmin.status === 401, "Anonymous GET /api/admin/audit-logs rejected with 401");
+        const anonWorker = await workerRoute(new NextRequest("http://localhost:3000/api/pipeline/worker", { method: "POST" }));
+        assert(anonWorker.status === 401, "Unauthorized POST /api/pipeline/worker without CRON_SECRET rejected with 401");
         // 2. Citizen-to-citizen isolation & existence non-leakage
         const ownView = await getAuthorizedSubmissionDetail({ id: privateSubA.id, user: citizenA });
         assert(ownView.status === 200 && ownView.data.id === privateSubA.id, "Citizen A retrieves own private submission");
@@ -126,13 +123,11 @@ async function runAuthorizationSecurityTests() {
         assert(imgCrossAccess.status === 404, "Citizen B cannot access Citizen A private image object");
         const citBList = await getAuthorizedSubmissionsList({ user: citizenB, page: 1, limit: 20 });
         assert(citBList.submissions.every((s) => s.id !== privateSubA.id), "Citizen B submission list strictly excludes Citizen A records");
-        // 3. Reviewer & Admin boundaries
+        // 3. Reviewer boundaries
         const revRawDraft = await getAuthorizedSubmissionDetail({ id: privateSubA.id, user: reviewer });
         assert(revRawDraft.status === 403, "Reviewer blocked from raw RECEIVED draft outside review workflow");
         const revWorkflow = await getAuthorizedSubmissionDetail({ id: aiSuggestedSubA.id, user: reviewer });
         assert(revWorkflow.status === 200, "Reviewer can inspect AI_SUGGESTED workflow record");
-        const adminView = await getAuthorizedSubmissionDetail({ id: privateSubA.id, user: admin });
-        assert(adminView.status === 200, "Admin has authorized access to submission record");
         // 4. Pipeline retry & force-lock authorization
         const otherRetry = await authorizeAndExecutePipelineRun({
             user: citizenB,
@@ -182,9 +177,9 @@ async function runAuthorizationSecurityTests() {
         process.env.USE_MOCKS = origUseMocks;
     }
     finally {
-        await prisma.auditLog.deleteMany({ where: { actorId: { in: [citizenA.id, citizenB.id, reviewer.id, admin.id] } } });
+        await prisma.auditLog.deleteMany({ where: { actorId: { in: [citizenA.id, citizenB.id, reviewer.id] } } });
         await prisma.submission.deleteMany({ where: { id: { in: [privateSubA.id, aiSuggestedSubA.id, publishedSubA.id] } } });
-        await prisma.user.deleteMany({ where: { id: { in: [citizenA.id, citizenB.id, reviewer.id, admin.id] } } });
+        await prisma.user.deleteMany({ where: { id: { in: [citizenA.id, citizenB.id, reviewer.id] } } });
         await prisma.$disconnect();
     }
     console.log(`\nSUMMARY: ${passed} Passed, ${failed} Failed`);

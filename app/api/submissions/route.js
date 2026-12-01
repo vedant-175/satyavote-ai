@@ -66,13 +66,13 @@ async function parseSubmissionRequest(req) {
 
 /**
  * POST /api/submissions
- * Authenticated citizen/admin endpoint to ingest LINK, TEXT, or IMAGE submissions.
+ * Authenticated endpoint to ingest LINK, TEXT, or IMAGE submissions.
  */
 export async function POST(req) {
   let uploadedStorageRef = null;
 
   try {
-    const { user, errorResponse } = await enforceRbac(["SUBMITTER", "ADMIN"]);
+    const { user, errorResponse } = await enforceRbac(["SUBMITTER", "REVIEWER"]);
     if (errorResponse) return errorResponse;
 
     const clientIp = getClientIp(req);
@@ -280,7 +280,7 @@ export async function POST(req) {
  */
 export async function GET(req) {
   try {
-    const { user, errorResponse } = await enforceRbac(["SUBMITTER", "REVIEWER", "ADMIN"]);
+    const { user, errorResponse } = await enforceRbac(["SUBMITTER", "REVIEWER"]);
     if (errorResponse) return errorResponse;
 
     const rateLimit = await checkRateLimit(`sub-list:${user.id}`, RATE_LIMIT_POLICIES.SUBMISSION);
@@ -293,10 +293,10 @@ export async function GET(req) {
     const limit = Math.min(50, Math.max(1, parseInt(searchParams.get("limit") || "15", 10) || 15));
 
     const where = {};
-    if (user.role === "SUBMITTER") {
-      where.submitterId = user.id;
-    } else if (user.role === "REVIEWER") {
+    if (user.role === "REVIEWER") {
       where.status = { in: ["AI_SUGGESTED", "IN_REVIEW", "ESCALATED", "PUBLISHED", "REJECTED"] };
+    } else {
+      where.submitterId = user.id;
     }
 
     const [total, submissions] = await Promise.all([

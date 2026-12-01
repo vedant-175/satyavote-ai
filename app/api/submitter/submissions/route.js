@@ -13,7 +13,7 @@ import {
  */
 export async function GET(req) {
   try {
-    const { user, errorResponse } = await enforceRbac(["SUBMITTER", "ADMIN"]);
+    const { user, errorResponse } = await enforceRbac(["SUBMITTER"]);
     if (errorResponse) return errorResponse;
 
     const rateLimit = await checkRateLimit(`sub-dash:${user.id}`, RATE_LIMIT_POLICIES.SUBMISSION);

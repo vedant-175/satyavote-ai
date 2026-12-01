@@ -119,6 +119,9 @@ export async function GET(req) {
           reviewedBy: {
             select: { name: true, role: true },
           },
+          _count: {
+            select: { supports: true },
+          },
         },
         orderBy,
         skip: (page - 1) * limit,
@@ -126,10 +129,15 @@ export async function GET(req) {
       }),
     ]);
 
+    const enrichedClaims = claims.map(({ _count, ...rest }) => ({
+      ...rest,
+      supportCount: _count?.supports ?? 0,
+    }));
+
     return NextResponse.json({
       status: "success",
       data: {
-        claims,
+        claims: enrichedClaims,
         total,
         page,
         limit,

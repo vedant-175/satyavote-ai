@@ -13,6 +13,7 @@ import {
   RefreshCw,
   ArrowRight,
   UserCheck,
+  ThumbsUp,
 } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/context";
 
@@ -261,6 +262,11 @@ export default function PublicClaimsPage() {
                       <span>Viral Recirculation ({claim.repeatCount}x)</span>
                     </span>
                   )}
+
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1C211C] text-[#A3D995] border border-[#454D3E] flex items-center gap-1 font-semibold">
+                    <ThumbsUp className="w-3 h-3 text-[#A3D995]" />
+                    <span>+{claim.supportCount || 0} Support</span>
+                  </span>
 
                   {claim.topic && (
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1C211C] text-[#F1F0E8] border border-[#454D3E]">

@@ -16,25 +16,15 @@ export async function GET(req) {
     const { user, errorResponse } = await enforceRbac(["SUBMITTER"]);
     if (errorResponse) return errorResponse;
 
-    const rateLimit = await checkRateLimit(`sub-dash:${user.id}`, RATE_LIMIT_POLICIES.SUBMISSION);
-    if (!rateLimit.success) {
-      return buildRateLimitErrorResponse(NextResponse, rateLimit);
-    }
-
     const { searchParams } = new URL(req.url);
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
     const limit = Math.min(50, Math.max(1, parseInt(searchParams.get("limit") || "20", 10) || 20));
 
     const where = { submitterId: user.id };
+    const skip = (page - 1) * limit;
 
-    const [total, pending, completed, submissions] = await Promise.all([
-      prisma.submission.count({ where }),
-      prisma.submission.count({
-        where: { ...where, status: { notIn: ["PUBLISHED", "REJECTED"] } },
-      }),
-      prisma.submission.count({
-        where: { ...where, status: { in: ["PUBLISHED", "REJECTED"] } },
-      }),
+    const [rateLimit, submissions] = await Promise.all([
+      checkRateLimit(`sub-dash:${user.id}`, RATE_LIMIT_POLICIES.SUBMISSION),
       prisma.submission.findMany({
         where,
         select: {
@@ -54,10 +44,44 @@ export async function GET(req) {
           },
         },
         orderBy: { createdAt: "desc" },
-        skip: (page - 1) * limit,
+        skip,
         take: limit,
       }),
     ]);
+
+    if (!rateLimit.success) {
+      return buildRateLimitErrorResponse(NextResponse, rateLimit);
+    }
+
+    let total = submissions.length;
+    let pending = 0;
+    let completed = 0;
+
+    if (page === 1 && submissions.length < limit) {
+      for (const s of submissions) {
+        if (s.status === "PUBLISHED" || s.status === "REJECTED") {
+          completed++;
+        } else {
+          pending++;
+        }
+      }
+    } else {
+      const grouped = await prisma.submission.groupBy({
+        by: ["status"],
+        where,
+        _count: { _all: true },
+      });
+      total = 0;
+      for (const g of grouped) {
+        const c = g._count?._all ?? 0;
+        total += c;
+        if (g.status === "PUBLISHED" || g.status === "REJECTED") {
+          completed += c;
+        } else {
+          pending += c;
+        }
+      }
+    }
 
     const formattedList = submissions.map((sub) => {
       let displayStatus = "Submitted";

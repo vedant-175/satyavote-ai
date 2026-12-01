@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, Eye, EyeOff } from "lucide-react";
@@ -283,9 +284,17 @@ export function LoginClient() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-[#F1F0E8] mb-1.5">
-                    Password
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-xs font-medium text-[#F1F0E8]">
+                      Password
+                    </label>
+                    <Link
+                      href="/forgot-password"
+                      className="text-[11px] text-[#A3D995] hover:underline"
+                    >
+                      Forgot password?
+                    </Link>
+                  </div>
                   <div className="relative">
                     <input
                       type={showPassword ? "text" : "password"}
@@ -457,9 +466,17 @@ export function LoginClient() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#F1F0E8] mb-1.5">
-                  Password
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-medium text-[#F1F0E8]">
+                    Password
+                  </label>
+                  <Link
+                    href="/forgot-password"
+                    className="text-[11px] text-[#A3D995] hover:underline"
+                  >
+                    Forgot password?
+                  </Link>
+                </div>
                 <div className="relative">
                   <input
                     type={showPassword ? "text" : "password"}

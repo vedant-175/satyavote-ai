@@ -4,6 +4,21 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ThumbsUp, Loader2, LogIn, Check } from "lucide-react";
 
+let cachedSessionPromise = null;
+let cachedSessionAt = 0;
+
+function getSharedAuthState() {
+  const now = Date.now();
+  if (!cachedSessionPromise || now - cachedSessionAt > 10000) {
+    cachedSessionAt = now;
+    cachedSessionPromise = fetch("/api/auth/session")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((sess) => Boolean(sess?.user?.id))
+      .catch(() => false);
+  }
+  return cachedSessionPromise;
+}
+
 /**
  * Reusable Community +1 Support control for an existing election claim.
  * Explicitly clarifies that +1 means "deserves attention and verification", never proof of truth.
@@ -25,17 +40,12 @@ export function CommunitySupportButton({
     async function hydrate() {
       if (!claimId) return;
       try {
-        const [sessRes, supRes] = await Promise.all([
-          fetch("/api/auth/session"),
+        const [authed, supRes] = await Promise.all([
+          getSharedAuthState(),
           fetch(`/api/claims/${claimId}/support`),
         ]);
         if (!active) return;
-        if (sessRes.ok) {
-          const sess = await sessRes.json();
-          setIsAuthenticated(Boolean(sess?.user?.id));
-        } else {
-          setIsAuthenticated(false);
-        }
+        setIsAuthenticated(authed);
         if (supRes.ok) {
           const supJson = await supRes.json();
           if (supJson?.data) {
@@ -56,13 +66,21 @@ export function CommunitySupportButton({
   const handleToggleSupport = async () => {
     if (!claimId || loading) return;
     setError(null);
+    const prevSupported = userSupported;
+    const prevCount = supportCount;
+
+    // Optimistic instant update (0ms UI latency), reconciled with server response
+    setUserSupported(!prevSupported);
+    setSupportCount(Math.max(0, prevCount + (prevSupported ? -1 : 1)));
     setLoading(true);
     try {
       const res = await fetch(`/api/claims/${claimId}/support`, {
-        method: userSupported ? "DELETE" : "POST",
+        method: prevSupported ? "DELETE" : "POST",
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
+        setUserSupported(prevSupported);
+        setSupportCount(prevCount);
         if (res.status === 401) {
           setIsAuthenticated(false);
           setError("Sign in required to support claims.");
@@ -72,10 +90,12 @@ export function CommunitySupportButton({
         return;
       }
       if (json?.data) {
-        setSupportCount(json.data.supportCount ?? supportCount);
+        setSupportCount(json.data.supportCount ?? prevCount);
         setUserSupported(Boolean(json.data.userSupported));
       }
     } catch {
+      setUserSupported(prevSupported);
+      setSupportCount(prevCount);
       setError("Network error while updating community support.");
     } finally {
       setLoading(false);

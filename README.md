@@ -31,6 +31,8 @@ SatyaVote AI enables citizens to submit election-related news links, text claims
 | `/analytics` | Public | Live database metrics (concordance, review turnaround, topic/state breakdown, failure counts) |
 | `/methodology` | Public | Verification methodology, ethics notice, and platform limitations |
 | `/login`, `/register` | Public | Submitter sign-in / registration and Fact-Check Reviewer sign-in |
+| `/forgot-password`, `/reset-password` | Public | Self-service password reset request & token-verified credential update |
+| `/settings` | Submitter & Reviewer | Authenticated profile settings (display name & current-password-verified change) |
 | `/dashboard` | Submitter | Personal submission tracker & metrics |
 | `/submit` | Submitter / Reviewer | Authenticated LINK / TEXT / IMAGE intake form |
 | `/result/[id]` | Owner / Reviewer (or Public if `PUBLISHED`) | Stepper progress, forensic summary, retry button (`FAILED`/`RECEIVED`), and cited evidence |
@@ -124,6 +126,8 @@ Configure all 17 variables from `.env.example` in **Vercel → Project → Setti
 ---
 
 ## 6. Architecture Docs & Limitations
+
+- **PostgreSQL Migration Files:** Apply additive migrations in `prisma/migrations/` (`202611300001_production_integrity_hardening`, `202612010001_duplicate_detection_community_support`, and `202612020001_password_reset_tokens`) via `prisma db execute --schema prisma/schema.prisma --file ...` before `npx prisma generate`.
 
 - **Architecture, API Auth Matrix, Provenance & Rollback:** [`docs/architecture.md`](docs/architecture.md)
 - **Security Audit & Limitations:** [`docs/security-review.md`](docs/security-review.md)

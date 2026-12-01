@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Shield, LogOut, Menu, X, LayoutDashboard } from "lucide-react";
+import { Shield, LogOut, Menu, X, LayoutDashboard, Settings } from "lucide-react";
 import { signOut } from "next-auth/react";
 
 export function Navbar({ user }) {
@@ -89,9 +89,20 @@ export function Navbar({ user }) {
           {/* User Controls or Login Button */}
           {user ? (
             <div className="flex items-center gap-2.5">
-              <span className="text-xs text-[#B9BBAF] truncate max-w-[120px] hidden sm:inline" title={user.email}>
-                {user.name || user.email}
-              </span>
+              <Link
+                href="/settings"
+                className={`px-2.5 py-1 text-xs rounded-md border transition-colors flex items-center gap-1.5 shadow-xs ${
+                  pathname.startsWith("/settings")
+                    ? "bg-[#2D332C] text-[#F1F0E8] border-[#788766] font-semibold"
+                    : "bg-[#252A24] hover:bg-[#2D332C] text-[#F1F0E8] border-[#454D3E]"
+                }`}
+                title={`Profile Settings (${user.email})`}
+              >
+                <Settings className="w-3 h-3 text-[#A3D995]" />
+                <span className="truncate max-w-[110px] hidden sm:inline">
+                  {user.name || "Settings"}
+                </span>
+              </Link>
               <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-[#1C211C] border border-[#454D3E] text-[#A3D995]">
                 {user.role}
               </span>
@@ -173,6 +184,20 @@ export function Navbar({ user }) {
               }`}
             >
               Review Queue
+            </Link>
+          )}
+
+          {user && (
+            <Link
+              href="/settings"
+              onClick={() => setMobileMenuOpen(false)}
+              className={`block px-3 py-2 rounded-md text-xs font-medium ${
+                pathname.startsWith("/settings")
+                  ? "text-[#F1F0E8] bg-[#2D332C] font-semibold border border-[#454D3E]"
+                  : "text-[#B9BBAF] hover:text-[#F1F0E8] hover:bg-[#252A24]"
+              }`}
+            >
+              Profile Settings
             </Link>
           )}
 

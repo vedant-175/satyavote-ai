@@ -78,12 +78,14 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.id = user.id;
         token.role = user.role;
         token.tokenVersion = user.tokenVersion ?? 1;
+        token.syncedAt = Date.now();
         token.invalidated = false;
         return token;
       }
 
-      // Periodically sync role & tokenVersion from DB so role revocations invalidate active sessions
-      if (token?.id) {
+      // Periodically sync role & tokenVersion from DB (15s TTL avoids redundant DB hops per nav)
+      const shouldSync = !token?.syncedAt || Date.now() - Number(token.syncedAt) > 15000;
+      if (token?.id && shouldSync) {
         try {
           const dbUser = await prisma.user.findUnique({
             where: { id: token.id },
@@ -96,6 +98,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           } else {
             token.role = dbUser.role;
             token.tokenVersion = dbUser.tokenVersion;
+            token.syncedAt = Date.now();
           }
         } catch {
           // Keep current claim on transient DB hiccup; RBAC layer re-validates on write actions

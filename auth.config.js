@@ -36,7 +36,13 @@ export const authConfig = {
         return role === "REVIEWER";
       }
 
-      // 2. Citizen submitter paths: require authenticated SUBMITTER role
+      // 2. Profile settings: accessible to authenticated SUBMITTER and REVIEWER users
+      if (pathname.startsWith("/settings")) {
+        if (!isLoggedIn) return false;
+        return role === "SUBMITTER" || role === "REVIEWER";
+      }
+
+      // 3. Citizen submitter paths: require authenticated SUBMITTER role
       if (pathname.startsWith("/submit") || pathname.startsWith("/dashboard")) {
         if (!isLoggedIn) return false;
         if (role === "REVIEWER") {

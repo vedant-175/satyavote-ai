@@ -3,13 +3,36 @@ import { prisma } from "@/lib/db/prisma";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ExternalLink } from "lucide-react";
+import { getCurrentUser } from "@/lib/security/rbac";
 import { CommunitySupportButton } from "@/components/claims/CommunitySupportButton";
 
 const getPublishedClaim = cache(async (id) => {
   return await prisma.claim.findUnique({
     where: { id },
-    include: {
+    select: {
+      id: true,
+      text: true,
+      originalText: true,
+      language: true,
+      aiVerdict: true,
+      aiConfidence: true,
+      aiReasoning: true,
+      finalVerdict: true,
+      finalNote: true,
+      publishedAt: true,
+      topic: true,
+      state: true,
+      repeatCount: true,
       evidence: {
+        select: {
+          id: true,
+          kind: true,
+          sourceName: true,
+          title: true,
+          snippet: true,
+          url: true,
+          stance: true,
+        },
         orderBy: { createdAt: "asc" },
       },
       reviewedBy: {
@@ -168,11 +191,19 @@ export async function generateMetadata({ params }) {
 
 export default async function ShareableClaimPage({ params }) {
   const { id } = await params;
-  const claim = await getPublishedClaim(id);
+  const [claim, user] = await Promise.all([getPublishedClaim(id), getCurrentUser()]);
 
   if (!claim || !claim.finalVerdict || !claim.publishedAt) {
     notFound();
   }
+
+  const userSupportRow = user
+    ? await prisma.claimSupport.findUnique({
+        where: { userId_claimId: { userId: user.id, claimId: id } },
+        select: { id: true },
+      })
+    : null;
+  const userSupported = Boolean(userSupportRow);
 
   const finalVerdictLabel = getVerdictLabel(claim.finalVerdict);
   const verdictStyles = getVerdictEditorialStyles(claim.finalVerdict);
@@ -285,6 +316,8 @@ export default async function ShareableClaimPage({ params }) {
           <CommunitySupportButton
             claimId={claim.id}
             initialSupportCount={claim._count?.supports || 0}
+            initialUserSupported={userSupported}
+            initialAuthenticated={Boolean(user)}
           />
 
           {hasMeaningfulAiAssessment && (

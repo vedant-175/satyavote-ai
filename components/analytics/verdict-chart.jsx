@@ -1,15 +1,9 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useMemo } from "react";
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from "recharts";
 
 export function VerdictChart({ data = [] }) {
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
   const chartData = useMemo(
     () =>
       (data || [])
@@ -22,10 +16,6 @@ export function VerdictChart({ data = [] }) {
         })),
     [data]
   );
-
-  if (!mounted) {
-    return <div className="h-68 w-full" aria-hidden="true" />;
-  }
 
   if (chartData.length === 0) {
     return (
@@ -52,7 +42,7 @@ export function VerdictChart({ data = [] }) {
 
   return (
     <div className="w-full h-72">
-      <ResponsiveContainer width="100%" height="100%">
+      <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 420, height: 260 }}>
         <PieChart>
           <Pie
             data={chartData}

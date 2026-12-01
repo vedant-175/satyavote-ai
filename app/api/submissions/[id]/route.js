@@ -1,7 +1,10 @@
 import { NextResponse, after } from "next/server";
 import { getCurrentUser } from "@/lib/security/rbac";
 import { processPipelineJob } from "@/lib/pipeline/queue";
-import { getAuthorizedSubmissionDetail } from "@/lib/submissions/service";
+import {
+  fetchSubmissionForAuthorizedDetail,
+  getAuthorizedSubmissionDetail,
+} from "@/lib/submissions/service";
 
 export const maxDuration = 60;
 
@@ -12,11 +15,15 @@ export const maxDuration = 60;
 export async function GET(_req, { params }) {
   try {
     const { id } = await params;
-    const user = await getCurrentUser();
+    const [user, preloadedSubmission] = await Promise.all([
+      getCurrentUser(),
+      fetchSubmissionForAuthorizedDetail(id),
+    ]);
 
     const result = await getAuthorizedSubmissionDetail({
       id,
       user,
+      preloadedSubmission,
       onScheduleRecovery: (jobId) => {
         try {
           after(() => processPipelineJob(jobId).catch(() => {}));

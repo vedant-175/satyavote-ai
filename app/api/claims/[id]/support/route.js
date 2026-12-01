@@ -19,13 +19,15 @@ import {
 export async function GET(req, { params }) {
   try {
     const clientIp = getClientIp(req);
-    const rateLimit = await checkRateLimit(`support-get:${clientIp}`, RATE_LIMIT_POLICIES.PUBLIC_CLAIMS);
+    const { id: claimId } = await params;
+
+    const [rateLimit, user] = await Promise.all([
+      checkRateLimit(`support-get:${clientIp}`, RATE_LIMIT_POLICIES.PUBLIC_CLAIMS),
+      getCurrentUser(),
+    ]);
     if (!rateLimit.success) {
       return buildRateLimitErrorResponse(NextResponse, rateLimit);
     }
-
-    const { id: claimId } = await params;
-    const user = await getCurrentUser();
 
     const outcome = await getClaimSupportStatus({ claimId, userId: user?.id || null });
     if (outcome.error) {

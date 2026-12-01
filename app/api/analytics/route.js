@@ -16,12 +16,13 @@ export const dynamic = "force-dynamic";
 export async function GET(req) {
   try {
     const clientIp = getClientIp(req);
-    const rateLimit = await checkRateLimit(`analytics:${clientIp}`, RATE_LIMIT_POLICIES.PUBLIC_ANALYTICS);
+    const [rateLimit, stats] = await Promise.all([
+      checkRateLimit(`analytics:${clientIp}`, RATE_LIMIT_POLICIES.PUBLIC_ANALYTICS),
+      getLiveAnalytics(),
+    ]);
     if (!rateLimit.success) {
       return buildRateLimitErrorResponse(NextResponse, rateLimit);
     }
-
-    const stats = await getLiveAnalytics();
     return NextResponse.json({
       success: true,
       timestamp: new Date().toISOString(),

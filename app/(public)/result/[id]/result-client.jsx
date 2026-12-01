@@ -797,6 +797,8 @@ export function ResultClient({ id, initialData, initialError = null }) {
                 <CommunitySupportButton
                   claimId={data.linkedDuplicate.canonicalClaim.id}
                   initialSupportCount={data.linkedDuplicate.canonicalClaim.supportCount || 0}
+                  initialUserSupported={Boolean(data.linkedDuplicate.canonicalClaim.userSupported)}
+                  initialAuthenticated={Boolean(data?.isAuthenticated)}
                 />
                 <Link
                   href={`/claims/${data.linkedDuplicate.canonicalClaim.id}`}
@@ -913,6 +915,8 @@ export function ResultClient({ id, initialData, initialError = null }) {
                       <CommunitySupportButton
                         claimId={claim.id}
                         initialSupportCount={claim.supportCount || 0}
+                        initialUserSupported={Boolean(claim.userSupported)}
+                        initialAuthenticated={Boolean(data?.isAuthenticated)}
                         compact
                       />
                     </div>

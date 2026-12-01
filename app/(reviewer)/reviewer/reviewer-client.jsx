@@ -19,6 +19,8 @@ import {
 export function ReviewerQueueClient({
   initialItems = [],
   initialCounts = { pending: 0, inReview: 0, published: 0, escalated: 0 },
+  initialDuplicates = [],
+  initialSupportAlerts = [],
 }) {
   const [items, setItems] = useState(initialItems);
   const [counts, setCounts] = useState(initialCounts);
@@ -31,13 +33,14 @@ export function ReviewerQueueClient({
   const [verdict, setVerdict] = useState("ALL");
   const [search, setSearch] = useState("");
   const isFirstRender = useRef(true);
+  const isFirstDupTab = useRef(true);
 
   const [adjudicatingId, setAdjudicatingId] = useState(null);
 
-  // Duplicate Review & Community Support Watch State
+  // Duplicate Review & Community Support Watch State (preloaded via SSR!)
   const [workspaceTab, setWorkspaceTab] = useState("QUEUE");
-  const [duplicates, setDuplicates] = useState([]);
-  const [supportAlerts, setSupportAlerts] = useState([]);
+  const [duplicates, setDuplicates] = useState(initialDuplicates);
+  const [supportAlerts, setSupportAlerts] = useState(initialSupportAlerts);
   const [dupStatusFilter, setDupStatusFilter] = useState("ALL");
   const [dupLoading, setDupLoading] = useState(false);
   const [dupError, setDupError] = useState(null);
@@ -63,10 +66,13 @@ export function ReviewerQueueClient({
   }, [dupStatusFilter]);
 
   useEffect(() => {
-    if (workspaceTab === "DUPLICATES") {
-      fetchDuplicates();
+    if (workspaceTab !== "DUPLICATES") return;
+    if (isFirstDupTab.current && dupStatusFilter === "ALL") {
+      isFirstDupTab.current = false;
+      return;
     }
-  }, [workspaceTab, fetchDuplicates]);
+    fetchDuplicates();
+  }, [workspaceTab, dupStatusFilter, fetchDuplicates]);
 
   const handleResolveDuplicate = async (duplicateId, action) => {
     if (resolvingDupId === duplicateId) return;

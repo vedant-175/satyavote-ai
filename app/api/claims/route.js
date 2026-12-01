@@ -97,7 +97,7 @@ export async function GET(req) {
           sourceAuthority: true,
         };
 
-    const [rateLimit, claims] = await Promise.all([
+    const [rateLimit, claims, countedTotal] = await Promise.all([
       checkRateLimit(`claims:${clientIp}`, RATE_LIMIT_POLICIES.PUBLIC_CLAIMS),
       prisma.claim.findMany({
         where,
@@ -136,16 +136,14 @@ export async function GET(req) {
         skip: (page - 1) * limit,
         take: limit,
       }),
+      prisma.claim.count({ where }),
     ]);
 
     if (!rateLimit.success) {
       return buildRateLimitErrorResponse(NextResponse, rateLimit);
     }
 
-    const total =
-      page === 1 && claims.length < limit
-        ? claims.length
-        : await prisma.claim.count({ where });
+    const total = countedTotal;
 
     const enrichedClaims = claims.map(({ _count, ...rest }) => ({
       ...rest,

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { enforceRbac } from "@/lib/security/rbac";
+import { enforceRbac, peekJwtSession } from "@/lib/security/rbac";
 import {
   checkRateLimit,
   RATE_LIMIT_POLICIES,
@@ -13,19 +13,26 @@ import { listDuplicatesForReviewer } from "@/lib/claims/support";
  */
 export async function GET(req) {
   try {
-    const { user, errorResponse } = await enforceRbac(["REVIEWER"]);
-    if (errorResponse) return errorResponse;
-
-    const rateLimit = await checkRateLimit(`reviewer-dup:${user.id}`, RATE_LIMIT_POLICIES.REVIEWER);
-    if (!rateLimit.success) {
-      return buildRateLimitErrorResponse(NextResponse, rateLimit);
-    }
-
     const { searchParams } = new URL(req.url);
     const status = searchParams.get("status") || "ALL";
     const limit = Math.min(100, Math.max(1, parseInt(searchParams.get("limit") || "40", 10) || 40));
 
-    const data = await listDuplicatesForReviewer({ status, limit });
+    const jwtUser = await peekJwtSession();
+    if (!jwtUser || jwtUser.role !== "REVIEWER") {
+      const { errorResponse } = await enforceRbac(["REVIEWER"]);
+      if (errorResponse) return errorResponse;
+    }
+
+    const [{ errorResponse }, rateLimit, data] = await Promise.all([
+      enforceRbac(["REVIEWER"]),
+      checkRateLimit(`reviewer-dup:${jwtUser.id}`, RATE_LIMIT_POLICIES.REVIEWER),
+      listDuplicatesForReviewer({ status, limit }),
+    ]);
+    if (errorResponse) return errorResponse;
+    if (!rateLimit.success) {
+      return buildRateLimitErrorResponse(NextResponse, rateLimit);
+    }
+
     return NextResponse.json({ status: "success", data });
   } catch (err) {
     console.error("[ReviewerDuplicates GET] Error:", err);

@@ -1,5 +1,5 @@
-import { NextResponse } from "next/server";
-import { enforceRbac } from "@/lib/security/rbac";
+import { NextResponse, after } from "next/server";
+import { enforceRbac, peekJwtSession } from "@/lib/security/rbac";
 import { reviewerQueueQuerySchema } from "@/lib/reviewer/schemas";
 import { getReviewerQueue } from "@/lib/reviewer/service";
 import { recoverPendingPipelineJobs } from "@/lib/pipeline/queue";
@@ -13,18 +13,16 @@ export const maxDuration = 60;
 
 /**
  * GET /api/reviewer/queue
- * Returns paginated queue of claims for accredited fact-checkers.
+ * Returns paginated queue of claims for accredited fact-checkers without blocking on background job recovery.
  */
 export async function GET(req) {
-  const { user, errorResponse } = await enforceRbac(["REVIEWER"]);
-  if (errorResponse) return errorResponse;
-
-  const rateLimit = await checkRateLimit(`reviewer-queue:${user.id}`, RATE_LIMIT_POLICIES.REVIEWER);
-  if (!rateLimit.success) {
-    return buildRateLimitErrorResponse(NextResponse, rateLimit);
-  }
-
   try {
+    const jwtUser = await peekJwtSession();
+    if (!jwtUser || jwtUser.role !== "REVIEWER") {
+      const { errorResponse } = await enforceRbac(["REVIEWER"]);
+      if (errorResponse) return errorResponse;
+    }
+
     const { searchParams } = new URL(req.url);
     const parsedQuery = reviewerQueueQuerySchema.safeParse({
       sort: searchParams.get("sort") || undefined,
@@ -48,9 +46,25 @@ export async function GET(req) {
       );
     }
 
-    await recoverPendingPipelineJobs(5).catch(() => {});
+    const [{ errorResponse }, rateLimit, result] = await Promise.all([
+      enforceRbac(["REVIEWER"]),
+      checkRateLimit(`reviewer-queue:${jwtUser.id}`, RATE_LIMIT_POLICIES.REVIEWER),
+      getReviewerQueue(parsedQuery.data),
+    ]);
+    if (errorResponse) return errorResponse;
 
-    const result = await getReviewerQueue(parsedQuery.data);
+    if (!rateLimit.success) {
+      return buildRateLimitErrorResponse(NextResponse, rateLimit);
+    }
+
+    if (result?.counts?.processing > 0) {
+      try {
+        after(() => recoverPendingPipelineJobs(2).catch(() => {}));
+      } catch {
+        // Ignore outside Next request scope
+      }
+    }
+
     return NextResponse.json({
       status: "success",
       data: result,

@@ -52,9 +52,13 @@ export default function RegisterPage() {
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data?.error?.message || "Registration failed. Please verify your details.");
+        const errorMessage =
+          typeof data?.error === "string"
+            ? data.error
+            : data?.error?.message || data?.message || "Registration failed. Please verify your details.";
+        setError(errorMessage);
         setLoading(false);
         return;
       }

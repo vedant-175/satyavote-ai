@@ -133,6 +133,17 @@ export async function POST(req) {
       { status: 201 }
     );
   } catch (error) {
+    if (error?.code === "P2002") {
+      return NextResponse.json(
+        {
+          error: {
+            code: "EMAIL_EXISTS",
+            message: "An account with this email address already exists.",
+          },
+        },
+        { status: 409 }
+      );
+    }
     console.error("Unhandled error in POST /api/auth/register:", error);
     return NextResponse.json(
       {

@@ -140,6 +140,16 @@ export function ReviewerQueueClient({
     fetchQueue();
   }, [fetchQueue]);
 
+  useEffect(() => {
+    if (workspaceTab !== "QUEUE" || !counts?.processing || counts.processing <= 0) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      fetchQueue();
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [workspaceTab, counts?.processing, fetchQueue]);
+
   const handleQuickApprove = async (claimId) => {
     if (adjudicatingId === claimId) return;
     setAdjudicatingId(claimId);
@@ -475,9 +485,15 @@ export function ReviewerQueueClient({
           </div>
         ) : filteredItems.length === 0 ? (
           <div className="p-14 text-center bg-[#252A24] border border-[#454D3E] rounded-lg text-[#B9BBAF] space-y-2">
-            <p className="text-sm font-semibold text-[#F1F0E8]">No claims match the active filters.</p>
+            <p className="text-sm font-semibold text-[#F1F0E8]">
+              {counts.processing > 0 && status === "AI_SUGGESTED"
+                ? `${counts.processing} submission(s) currently processing in the AI pipeline...`
+                : "No claims match the active filters."}
+            </p>
             <p className="text-xs text-[#B9BBAF]">
-              Switch status tabs above or clear your search query to view additional claims.
+              {counts.processing > 0 && status === "AI_SUGGESTED"
+                ? "New submissions appear in Pending Review automatically as soon as claim extraction completes."
+                : "Switch status tabs above or clear your search query to view additional claims."}
             </p>
           </div>
         ) : (
@@ -668,9 +684,7 @@ export function ReviewerQueueClient({
                 className="bg-[#1C211C] border border-[#454D3E] rounded px-2.5 py-1 text-xs text-[#F1F0E8] focus:outline-none focus:border-[#788766] cursor-pointer"
               >
                 <option value="ALL">All Records</option>
-                <option value="NEEDS_REVIEW">Needs Review</option>
-                <option value="USER_LINKED">User Linked</option>
-                <option value="AUTO_LINKED">Auto Linked</option>
+                <option value="PENDING_CONFIRMATION">Pending Confirmation</option>
                 <option value="CONFIRMED_DUPLICATE">Confirmed Duplicate</option>
                 <option value="UNLINKED">Unlinked</option>
                 <option value="DISMISSED">Dismissed</option>

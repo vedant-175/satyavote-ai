@@ -28,16 +28,19 @@ async function main() {
 
   console.log("Starting safe idempotent development seeding (non-destructive)...");
 
-  // 1. Safe user creation: never overwrite existing real users or print passwords
-  const demoPasswordSeed = process.env.SEED_DEFAULT_PASSWORD || "DevDemoPass@123!";
+  // 1. Safe user creation: match demo login UI & RBAC tests unless overridden by env
+  const submitterPasswordSeed =
+    process.env.SEED_SUBMITTER_PASSWORD || process.env.SEED_DEFAULT_PASSWORD || "Submitter@123";
+  const reviewerPasswordSeed =
+    process.env.SEED_REVIEWER_PASSWORD || process.env.SEED_DEFAULT_PASSWORD || "Reviewer@123";
   const salt = await bcrypt.genSalt(10);
 
-  async function ensureDemoUser({ email, name, role }) {
+  async function ensureDemoUser({ email, name, role, rawPassword }) {
     const existing = await prisma.user.findUnique({ where: { email } });
     if (existing) {
       return existing;
     }
-    const passwordHash = await bcrypt.hash(demoPasswordSeed, salt);
+    const passwordHash = await bcrypt.hash(rawPassword, salt);
     return prisma.user.create({
       data: { name, email, passwordHash, role },
     });
@@ -47,11 +50,13 @@ async function main() {
     email: "submitter@electionverify.org",
     name: "Aarav Sharma (Citizen)",
     role: "SUBMITTER",
+    rawPassword: submitterPasswordSeed,
   });
   const reviewer = await ensureDemoUser({
     email: "reviewer@electionverify.org",
     name: "Priya Nair (ECI Reviewer)",
     role: "REVIEWER",
+    rawPassword: reviewerPasswordSeed,
   });
 
   console.log("Verified demo user records (passwords intentionally redacted from logs).");
@@ -166,6 +171,46 @@ async function main() {
         publishedAt: new Date(),
       },
     });
+
+    const existingEvCount = await prisma.evidence.count({ where: { claimId: item.claimId } });
+    if (existingEvCount === 0) {
+      await prisma.evidence.createMany({
+        data: [
+          {
+            claimId: item.claimId,
+            kind: "OFFICIAL",
+            sourceName: "Election Commission of India (ECI)",
+            url: item.evUrl,
+            canonicalUrl: item.evUrl,
+            actualHostname: "eci.gov.in",
+            publisher: "Election Commission of India",
+            title: item.evTitle,
+            snippet: item.evSnippet,
+            exactPassage: item.evSnippet,
+            stance: "CONTRADICTS",
+            retrievalStatus: "MOCK_VERIFIED",
+            sourceAuthority: "OFFICIAL",
+            isIndependent: true,
+          },
+          {
+            claimId: item.claimId,
+            kind: "FACT_CHECK",
+            sourceName: "PIB Fact Check Unit",
+            url: "https://pib.gov.in/PressReleasePage.aspx?PRID=1914285",
+            canonicalUrl: "https://pib.gov.in/PressReleasePage.aspx?PRID=1914285",
+            actualHostname: "pib.gov.in",
+            publisher: "Press Information Bureau",
+            title: "PIB Fact Check: Alternative Photo IDs Permitted for Voting",
+            snippet: "Registered voters on the electoral roll can vote with 12 approved alternative photo IDs.",
+            exactPassage: "Registered voters on the electoral roll can vote with 12 approved alternative photo IDs.",
+            stance: "CONTRADICTS",
+            retrievalStatus: "MOCK_VERIFIED",
+            sourceAuthority: "OFFICIAL",
+            isIndependent: true,
+          },
+        ],
+      });
+    }
   }
 
   await prisma.auditLog.create({

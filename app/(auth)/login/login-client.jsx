@@ -86,13 +86,26 @@ export function LoginClient() {
     setError(null);
     setSuccessMessage(null);
 
-    if (password !== confirmPassword) {
-      setError("Passwords do not match.");
+    const trimmedName = name.trim();
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if (trimmedName.length < 2) {
+      setError("Full name must be at least 2 characters.");
       return;
     }
 
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters.");
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters long.");
+      return;
+    }
+
+    if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
+      setError("Password must include at least one letter and one number.");
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setError("Passwords do not match.");
       return;
     }
 
@@ -103,24 +116,28 @@ export function LoginClient() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name,
-          email,
+          name: trimmedName,
+          email: normalizedEmail,
           password,
           confirmPassword,
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        setError(data.error || "Registration failed.");
+        const errorMessage =
+          typeof data?.error === "string"
+            ? data.error
+            : data?.error?.message || data?.message || "Registration failed. Please verify your details.";
+        setError(errorMessage);
         setLoading(false);
       } else {
         setSuccessMessage("Account created successfully! Signing you in...");
         // Directly invoke signIn without artificial delay
         const signInRes = await signIn("credentials", {
           redirect: false,
-          email,
+          email: normalizedEmail,
           password,
           callbackUrl,
         });
@@ -203,7 +220,7 @@ export function LoginClient() {
         {/* Feedback Messages */}
         {error && (
           <div className="p-3 rounded-md bg-[#331C1C] border border-[#5E2B2B] text-[#F08C8C] text-xs text-center font-medium">
-            {error}
+            {typeof error === "string" ? error : error?.message || "An authentication error occurred."}
           </div>
         )}
 
@@ -344,6 +361,8 @@ export function LoginClient() {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     required
+                    minLength={2}
+                    maxLength={80}
                     placeholder="Enter your name"
                     className="w-full px-3.5 py-2 text-sm rounded-md bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] placeholder:text-[#B9BBAF]/50 focus:border-[#788766] focus:outline-none transition-colors"
                   />
@@ -372,7 +391,9 @@ export function LoginClient() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
-                    placeholder="At least 6 characters"
+                    minLength={8}
+                    maxLength={72}
+                    placeholder="Min 8 chars, include letters & numbers"
                     className="w-full px-3.5 py-2 text-sm rounded-md bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] placeholder:text-[#B9BBAF]/50 focus:border-[#788766] focus:outline-none transition-colors"
                   />
                 </div>
@@ -386,6 +407,8 @@ export function LoginClient() {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     required
+                    minLength={8}
+                    maxLength={72}
                     placeholder="Re-enter your password"
                     className="w-full px-3.5 py-2 text-sm rounded-md bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] placeholder:text-[#B9BBAF]/50 focus:border-[#788766] focus:outline-none transition-colors"
                   />

@@ -2,11 +2,14 @@ import { NextResponse } from "next/server";
 import { enforceRbac } from "@/lib/security/rbac";
 import { reviewerQueueQuerySchema } from "@/lib/reviewer/schemas";
 import { getReviewerQueue } from "@/lib/reviewer/service";
+import { recoverPendingPipelineJobs } from "@/lib/pipeline/queue";
 import {
   checkRateLimit,
   RATE_LIMIT_POLICIES,
   buildRateLimitErrorResponse,
 } from "@/lib/security/rate-limit";
+
+export const maxDuration = 60;
 
 /**
  * GET /api/reviewer/queue
@@ -44,6 +47,8 @@ export async function GET(req) {
         { status: 400 }
       );
     }
+
+    await recoverPendingPipelineJobs(5).catch(() => {});
 
     const result = await getReviewerQueue(parsedQuery.data);
     return NextResponse.json({

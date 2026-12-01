@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
+import { getSubmissionResultById } from "@/lib/submissions/service";
 
 export async function GET(_req, { params }) {
   try {
@@ -17,20 +17,7 @@ export async function GET(_req, { params }) {
       );
     }
 
-    const submission = await prisma.submission.findUnique({
-      where: { id },
-      include: {
-        claims: {
-          include: {
-            evidence: true,
-          },
-          orderBy: { createdAt: "asc" },
-        },
-        pipelineRuns: {
-          orderBy: { startedAt: "asc" },
-        },
-      },
-    });
+    const submission = await getSubmissionResultById(id);
 
     if (!submission) {
       return NextResponse.json(
@@ -53,7 +40,7 @@ export async function GET(_req, { params }) {
     return NextResponse.json(
       {
         error: {
-          code: "INTERNAL_ERROR",
+          code: "INTERNAL_SERVER_ERROR",
           message: "Failed to fetch submission details.",
         },
       },

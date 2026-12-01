@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
+import { getPublicClaims } from "@/lib/claims/service";
 
 /**
  * GET /api/claims
@@ -10,88 +10,21 @@ import { prisma } from "@/lib/db/prisma";
 export async function GET(req) {
   try {
     const { searchParams } = new URL(req.url);
-    const search = searchParams.get("search")?.trim();
-    const verdict = searchParams.get("verdict");
-    const topic = searchParams.get("topic");
-    const state = searchParams.get("state");
-    const language = searchParams.get("language");
-    const sort = searchParams.get("sort") || "recency";
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-    const limit = Math.min(50, Math.max(1, parseInt(searchParams.get("limit") || "20", 10)));
-
-    const where = {
-      finalVerdict: { not: null },
-      publishedAt: { not: null },
-    };
-
-    if (verdict && verdict !== "ALL") {
-      where.finalVerdict = verdict;
-    }
-    if (topic && topic !== "ALL") {
-      where.topic = topic;
-    }
-    if (state && state !== "ALL") {
-      where.state = state;
-    }
-    if (language && language !== "ALL") {
-      where.language = language;
-    }
-    if (search) {
-      where.OR = [
-        { text: { contains: search } },
-        { originalText: { contains: search } },
-        { finalNote: { contains: search } },
-        {
-          evidence: {
-            some: {
-              OR: [
-                { sourceName: { contains: search } },
-                { title: { contains: search } },
-                { snippet: { contains: search } },
-              ],
-            },
-          },
-        },
-      ];
-    }
-
-    let orderBy = { publishedAt: "desc" };
-    if (sort === "viral") {
-      orderBy = { repeatCount: "desc" };
-    } else if (sort === "oldest") {
-      orderBy = { publishedAt: "asc" };
-    }
-
-    const [total, claims] = await Promise.all([
-      prisma.claim.count({ where }),
-      prisma.claim.findMany({
-        where,
-        include: {
-          submission: {
-            select: { id: true, type: true, url: true, createdAt: true },
-          },
-          evidence: {
-            orderBy: { createdAt: "asc" },
-          },
-          reviewedBy: {
-            select: { name: true, role: true },
-          },
-        },
-        orderBy,
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
-    ]);
+    const data = await getPublicClaims({
+      search: searchParams.get("search") || "",
+      verdict: searchParams.get("verdict") || "ALL",
+      topic: searchParams.get("topic") || "ALL",
+      state: searchParams.get("state") || "ALL",
+      language: searchParams.get("language") || "ALL",
+      sort: searchParams.get("sort") || "recency",
+      page: parseInt(searchParams.get("page") || "1", 10),
+      limit: parseInt(searchParams.get("limit") || "20", 10),
+      summary: searchParams.get("view") === "summary",
+    });
 
     return NextResponse.json({
       status: "success",
-      data: {
-        claims,
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit) || 1,
-      },
+      data,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to load public claims catalog.";

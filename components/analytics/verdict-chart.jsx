@@ -1,39 +1,36 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from "recharts";
-import { useLanguage } from "@/lib/i18n/context";
 
 export function VerdictChart({ data = [] }) {
   const [mounted, setMounted] = useState(false);
-  const { t } = useLanguage();
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
+  const chartData = useMemo(
+    () =>
+      (data || [])
+        .filter((item) => item.count > 0)
+        .map((item) => ({
+          name: `${item.label} (${item.count})`,
+          label: item.label,
+          value: item.count,
+          color: item.color,
+        })),
+    [data]
+  );
+
   if (!mounted) {
-    return (
-      <div className="h-64 flex items-center justify-center text-xs text-[#B9BBAF]">
-        Loading chart...
-      </div>
-    );
+    return <div className="h-68 w-full" aria-hidden="true" />;
   }
 
-  const chartData = data.map((item) => ({
-    name: t.verdicts[item.verdict]?.label || item.verdict,
-    rawVerdict: item.verdict,
-    value: item.count,
-    percentage: item.percentage,
-    color: item.color,
-  }));
-
-  const total = chartData.reduce((acc, curr) => acc + curr.value, 0);
-
-  if (total === 0) {
+  if (chartData.length === 0) {
     return (
-      <div className="h-64 flex items-center justify-center text-xs text-[#B9BBAF] border border-dashed border-[#454D3E] rounded-lg">
-        No published claims to analyze yet.
+      <div className="h-64 flex items-center justify-center text-xs sm:text-sm text-[#B9BBAF] border border-dashed border-[#454D3E] rounded-lg px-4 text-center">
+        No published verdict data is available yet.
       </div>
     );
   }
@@ -42,10 +39,10 @@ export function VerdictChart({ data = [] }) {
     if (active && payload && payload.length) {
       const d = payload[0].payload;
       return (
-        <div className="bg-[#1C211C] border border-[#454D3E] p-2.5 rounded-lg shadow-md text-xs space-y-1">
-          <p className="font-bold text-[#F1F0E8]">{d.name}</p>
+        <div className="bg-[#1C211C] border border-[#454D3E] px-3 py-2 rounded-md text-xs space-y-0.5">
+          <p className="font-semibold text-[#F1F0E8]">{d.label}</p>
           <p className="text-[#B9BBAF]">
-            Count: <span className="text-[#F1F0E8] font-mono font-semibold">{d.value}</span> ({d.percentage}%)
+            Claims: <span className="text-[#F1F0E8] font-mono font-semibold">{d.value}</span>
           </p>
         </div>
       );
@@ -60,11 +57,12 @@ export function VerdictChart({ data = [] }) {
           <Pie
             data={chartData}
             cx="50%"
-            cy="50%"
-            innerRadius={55}
-            outerRadius={85}
-            paddingAngle={4}
+            cy="45%"
+            innerRadius={52}
+            outerRadius={82}
+            paddingAngle={3}
             dataKey="value"
+            animationDuration={350}
           >
             {chartData.map((entry, index) => (
               <Cell key={`cell-${index}`} fill={entry.color} stroke="#252A24" strokeWidth={2} />
@@ -73,7 +71,7 @@ export function VerdictChart({ data = [] }) {
           <Tooltip content={<CustomTooltip />} />
           <Legend
             verticalAlign="bottom"
-            height={36}
+            height={40}
             formatter={(value) => <span className="text-xs text-[#F1F0E8]">{value}</span>}
           />
         </PieChart>

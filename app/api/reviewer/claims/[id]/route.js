@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { enforceRbac } from "@/lib/security/rbac";
-import { prisma } from "@/lib/db/prisma";
+import { getReviewerClaimById } from "@/lib/reviewer/service";
 
 /**
  * GET /api/reviewer/claims/[id]
@@ -8,42 +8,12 @@ import { prisma } from "@/lib/db/prisma";
  * Module 4: Human Review & Public Reporting - Ayush
  */
 export async function GET(req, { params }) {
-  const { user, errorResponse } = await enforceRbac(["REVIEWER", "ADMIN"]);
+  const { errorResponse } = await enforceRbac(["REVIEWER", "ADMIN"]);
   if (errorResponse) return errorResponse;
 
   try {
     const { id: claimId } = await params;
-
-    const claim = await prisma.claim.findUnique({
-      where: { id: claimId },
-      include: {
-        evidence: {
-          orderBy: { createdAt: "asc" },
-        },
-        reviewActions: {
-          include: {
-            reviewer: {
-              select: { id: true, name: true, email: true, role: true },
-            },
-          },
-          orderBy: { createdAt: "desc" },
-        },
-        submission: {
-          include: {
-            claims: {
-              select: {
-                id: true,
-                text: true,
-                checkable: true,
-                aiVerdict: true,
-                aiConfidence: true,
-                finalVerdict: true,
-              },
-            },
-          },
-        },
-      },
-    });
+    const claim = await getReviewerClaimById(claimId);
 
     if (!claim) {
       return NextResponse.json(

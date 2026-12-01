@@ -12,7 +12,7 @@ import {
  * Retrieves claim details, citations, provenance metadata, and review history.
  */
 export async function GET(req, { params }) {
-  const { user, errorResponse } = await enforceRbac(["REVIEWER", "ADMIN"]);
+  const { user, errorResponse } = await enforceRbac(["REVIEWER"]);
   if (errorResponse) return errorResponse;
 
   const rateLimit = await checkRateLimit(`reviewer-detail:${user.id}`, RATE_LIMIT_POLICIES.REVIEWER);

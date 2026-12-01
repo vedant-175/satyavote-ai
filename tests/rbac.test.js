@@ -23,19 +23,15 @@ async function runTests() {
     // TEST 1: Database Connectivity and Models
     console.log("--- 1. Database & Schema Verification ---");
     const users = await prisma.user.findMany({ orderBy: { role: "asc" } });
-    assert(users.length >= 3, `Found ${users.length} seeded users (expected at least 3)`);
+    assert(users.length >= 2, `Found ${users.length} seeded users (expected at least 2)`);
     const submitter =
         users.find((u) => u.email === "submitter@electionverify.org") ||
         users.find((u) => u.role === Role.SUBMITTER);
     const reviewer =
         users.find((u) => u.email === "reviewer@electionverify.org") ||
         users.find((u) => u.role === Role.REVIEWER);
-    const admin =
-        users.find((u) => u.email === "admin@electionverify.org") ||
-        users.find((u) => u.role === Role.ADMIN);
     assert(!!submitter, "SUBMITTER user exists in database");
     assert(!!reviewer, "REVIEWER user exists in database");
-    assert(!!admin, "ADMIN user exists in database");
     const sources = await prisma.sourceProfile.findMany();
     assert(sources.length >= 7, `Authoritative sources seeded (${sources.length} sources)`);
     const claims = await prisma.claim.findMany({ include: { evidence: true } });
@@ -55,26 +51,15 @@ async function runTests() {
         const valid = await bcrypt.compare("Reviewer@123", reviewer.passwordHash);
         assert(valid, "Reviewer password matches hashed salt");
     }
-    if (admin) {
-        const valid = await bcrypt.compare("Admin@123", admin.passwordHash);
-        assert(valid, "Admin password matches hashed salt");
-    }
     // TEST 3: RBAC Role Logic & Permission Hierarchy
     console.log("\n--- 3. Role-Based Access Control (RBAC) Logic ---");
-    // Admin routes: ONLY ADMIN
-    assert(hasRole(Role.ADMIN, [Role.ADMIN]), "ADMIN can access /admin route");
-    assert(!hasRole(Role.REVIEWER, [Role.ADMIN]), "REVIEWER cannot access /admin route");
-    assert(!hasRole(Role.SUBMITTER, [Role.ADMIN]), "SUBMITTER cannot access /admin route");
-    assert(!hasRole(undefined, [Role.ADMIN]), "Guest/Anonymous cannot access /admin route");
-    // Reviewer routes: REVIEWER and ADMIN
-    assert(hasRole(Role.REVIEWER, [Role.REVIEWER, Role.ADMIN]), "REVIEWER can access /reviewer queue");
-    assert(hasRole(Role.ADMIN, [Role.REVIEWER, Role.ADMIN]), "ADMIN can access /reviewer queue");
-    assert(!hasRole(Role.SUBMITTER, [Role.REVIEWER, Role.ADMIN]), "SUBMITTER cannot access /reviewer queue");
-    assert(!hasRole(null, [Role.REVIEWER, Role.ADMIN]), "Guest/Anonymous cannot access /reviewer queue");
+    // Reviewer routes: REVIEWER only
+    assert(hasRole(Role.REVIEWER, [Role.REVIEWER]), "REVIEWER can access /reviewer queue");
+    assert(!hasRole(Role.SUBMITTER, [Role.REVIEWER]), "SUBMITTER cannot access /reviewer queue");
+    assert(!hasRole(null, [Role.REVIEWER]), "Guest/Anonymous cannot access /reviewer queue");
     // Submitter routes: Any authenticated user
-    assert(hasRole(Role.SUBMITTER, [Role.SUBMITTER, Role.REVIEWER, Role.ADMIN]), "SUBMITTER can access user submission areas");
-    assert(hasRole(Role.REVIEWER, [Role.SUBMITTER, Role.REVIEWER, Role.ADMIN]), "REVIEWER can access user submission areas");
-    assert(hasRole(Role.ADMIN, [Role.SUBMITTER, Role.REVIEWER, Role.ADMIN]), "ADMIN can access user submission areas");
+    assert(hasRole(Role.SUBMITTER, [Role.SUBMITTER, Role.REVIEWER]), "SUBMITTER can access user submission areas");
+    assert(hasRole(Role.REVIEWER, [Role.SUBMITTER, Role.REVIEWER]), "REVIEWER can access user submission areas");
     console.log("\n--- 4. Citizen Registration & Privilege Escalation Prevention ---");
     const testRegEmail = `citizen_${Date.now()}@example.com`;
     const reqEscalation = new NextRequest("http://localhost:3000/api/auth/register", {
@@ -84,13 +69,13 @@ async function runTests() {
             name: "Test Citizen",
             email: testRegEmail,
             password: "Password123",
-            role: "ADMIN", // Attempted privilege escalation
+            role: "REVIEWER", // Attempted privilege escalation
         }),
     });
     const regRes = await registerUser(reqEscalation);
     const regJson = await regRes.json();
     assert(regRes.status === 201, "Valid citizen registration returns 201 Created");
-    assert(regJson?.data?.user?.role === "SUBMITTER", "Server forces role=SUBMITTER even if role=ADMIN is supplied");
+    assert(regJson?.data?.user?.role === "SUBMITTER", "Server forces role=SUBMITTER even if role=REVIEWER is supplied");
     assert(regJson?.data?.user?.passwordHash === undefined, "Registration response never leaks passwordHash");
     const dupRes = await registerUser(new NextRequest("http://localhost:3000/api/auth/register", {
         method: "POST",

@@ -30,7 +30,7 @@ function AuthComponent() {
   const [loadingDemo, setLoadingDemo] = useState(false);
 
   const getRoleDestination = (role) => {
-    if (role === "REVIEWER" || role === "ADMIN") return "/reviewer";
+    if (role === "REVIEWER") return "/reviewer";
     return "/dashboard";
   };
 

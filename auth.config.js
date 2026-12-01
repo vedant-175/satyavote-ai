@@ -30,25 +30,19 @@ export const authConfig = {
       const role = auth?.user?.role;
       const { pathname } = nextUrl;
 
-      // 1. Admin paths: require authenticated ADMIN role
-      if (pathname.startsWith("/admin")) {
-        if (!isLoggedIn) return false;
-        return role === "ADMIN";
-      }
-
-      // 2. Reviewer paths: require REVIEWER or ADMIN role
+      // 1. Reviewer paths: require REVIEWER role
       if (pathname.startsWith("/reviewer")) {
         if (!isLoggedIn) return false;
-        return role === "REVIEWER" || role === "ADMIN";
+        return role === "REVIEWER";
       }
 
-      // 3. Citizen submitter paths: require authenticated SUBMITTER or ADMIN role
+      // 2. Citizen submitter paths: require authenticated SUBMITTER role
       if (pathname.startsWith("/submit") || pathname.startsWith("/dashboard")) {
         if (!isLoggedIn) return false;
         if (role === "REVIEWER") {
           return Response.redirect(new URL("/reviewer", nextUrl));
         }
-        return role === "SUBMITTER" || role === "ADMIN";
+        return role === "SUBMITTER";
       }
 
       return true;

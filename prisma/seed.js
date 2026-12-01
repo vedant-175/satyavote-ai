@@ -53,11 +53,6 @@ async function main() {
     name: "Priya Nair (ECI Reviewer)",
     role: "REVIEWER",
   });
-  await ensureDemoUser({
-    email: "admin@electionverify.org",
-    name: "Devendra Verma (Chief Admin)",
-    role: "ADMIN",
-  });
 
   console.log("Verified demo user records (passwords intentionally redacted from logs).");
 

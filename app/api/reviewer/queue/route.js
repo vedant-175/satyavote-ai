@@ -13,7 +13,7 @@ import {
  * Returns paginated queue of claims for accredited fact-checkers.
  */
 export async function GET(req) {
-  const { user, errorResponse } = await enforceRbac(["REVIEWER", "ADMIN"]);
+  const { user, errorResponse } = await enforceRbac(["REVIEWER"]);
   if (errorResponse) return errorResponse;
 
   const rateLimit = await checkRateLimit(`reviewer-queue:${user.id}`, RATE_LIMIT_POLICIES.REVIEWER);

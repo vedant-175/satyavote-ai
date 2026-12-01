@@ -13,7 +13,7 @@ import {
  * Approves, overrides, or escalates a claim with concurrency locks, evidence gates, and audit logging.
  */
 export async function POST(req, { params }) {
-  const { user, errorResponse } = await enforceRbac(["REVIEWER", "ADMIN"]);
+  const { user, errorResponse } = await enforceRbac(["REVIEWER"]);
   if (errorResponse) return errorResponse;
 
   const rateLimit = await checkRateLimit(`reviewer-adj:${user.id}`, RATE_LIMIT_POLICIES.REVIEWER);

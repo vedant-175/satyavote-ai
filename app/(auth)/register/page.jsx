@@ -159,7 +159,7 @@ export default function RegisterPage() {
           <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800/80 flex items-start gap-2.5">
             <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
             <p className="text-[11px] text-slate-400 leading-relaxed">
-              New registrations receive standard <strong>Citizen Submitter</strong> permissions. Reviewer &amp; Admin credentials are strictly provisioned by platform administrators.
+              New registrations receive standard <strong>Citizen Submitter</strong> permissions. Accredited Reviewer credentials are strictly provisioned separately.
             </p>
           </div>
 

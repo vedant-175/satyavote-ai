@@ -247,7 +247,6 @@ model RateLimitBucket {
 enum Role {
   SUBMITTER
   REVIEWER
-  ADMIN
 }
 
 enum SubmissionType {

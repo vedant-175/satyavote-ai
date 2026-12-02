@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
-import { enforceRbac } from "@/lib/security/rbac";
+import { enforceRbac, peekJwtSession } from "@/lib/security/rbac";
 import {
   checkRateLimit,
   RATE_LIMIT_POLICIES,
@@ -13,18 +13,22 @@ import {
  */
 export async function GET(req) {
   try {
-    const { user, errorResponse } = await enforceRbac(["SUBMITTER"]);
-    if (errorResponse) return errorResponse;
+    const jwtUser = await peekJwtSession();
+    if (!jwtUser || jwtUser.role !== "SUBMITTER") {
+      const { errorResponse } = await enforceRbac(["SUBMITTER"]);
+      if (errorResponse) return errorResponse;
+    }
 
     const { searchParams } = new URL(req.url);
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
     const limit = Math.min(50, Math.max(1, parseInt(searchParams.get("limit") || "20", 10) || 20));
 
-    const where = { submitterId: user.id };
+    const where = { submitterId: jwtUser.id };
     const skip = (page - 1) * limit;
 
-    const [rateLimit, submissions] = await Promise.all([
-      checkRateLimit(`sub-dash:${user.id}`, RATE_LIMIT_POLICIES.SUBMISSION),
+    const [{ errorResponse }, rateLimit, submissions] = await Promise.all([
+      enforceRbac(["SUBMITTER"]),
+      checkRateLimit(`sub-dash:${jwtUser.id}`, RATE_LIMIT_POLICIES.SUBMISSION),
       prisma.submission.findMany({
         where,
         select: {
@@ -48,6 +52,8 @@ export async function GET(req) {
         take: limit,
       }),
     ]);
+
+    if (errorResponse) return errorResponse;
 
     if (!rateLimit.success) {
       return buildRateLimitErrorResponse(NextResponse, rateLimit);

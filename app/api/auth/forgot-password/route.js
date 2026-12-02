@@ -56,11 +56,24 @@ export async function POST(req) {
       clientIp,
     });
 
+    if (!result.emailFound) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "ACCOUNT_NOT_FOUND",
+            message:
+              "No account found with this email address. Please enter the exact email used to create your account.",
+          },
+        },
+        { status: 404 }
+      );
+    }
+
     return NextResponse.json({
       status: "success",
       data: {
         message:
-          "If an account exists for that email address, password reset instructions have been issued.",
+          "Password reset instructions have been sent to your registered account email address.",
         delivered: result.delivered,
         emailConfigured: isPasswordResetEmailConfigured(),
         ...(result.devPreviewResetUrl ? { devPreviewResetUrl: result.devPreviewResetUrl } : {}),

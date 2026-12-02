@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { enforceRbac, peekJwtSession } from "@/lib/security/rbac";
 import { prisma } from "@/lib/db/prisma";
+import { getReviewerClaimById } from "@/lib/reviewer/service";
 import {
   checkRateLimit,
   RATE_LIMIT_POLICIES,
@@ -22,72 +23,7 @@ export async function GET(req, { params }) {
     const [{ errorResponse }, rateLimit, claim, v2Audit] = await Promise.all([
       enforceRbac(["REVIEWER"]),
       checkRateLimit(`reviewer-detail:${jwtUser.id}`, RATE_LIMIT_POLICIES.REVIEWER),
-      prisma.claim.findUnique({
-        where: { id: claimId },
-        select: {
-          id: true,
-          submissionId: true,
-          text: true,
-          originalText: true,
-          language: true,
-          checkable: true,
-          aiVerdict: true,
-          aiConfidence: true,
-          aiReasoning: true,
-          usedEvidenceIds: true,
-          finalVerdict: true,
-          finalNote: true,
-          reviewedById: true,
-          publishedAt: true,
-          version: true,
-          matchedClaimId: true,
-          similarityScore: true,
-          repeatCount: true,
-          topic: true,
-          state: true,
-          createdAt: true,
-          updatedAt: true,
-          evidence: {
-            orderBy: { createdAt: "asc" },
-          },
-          _count: {
-            select: { supports: true },
-          },
-          reviewActions: {
-            include: {
-              reviewer: {
-                select: { id: true, name: true, role: true },
-              },
-            },
-            orderBy: { createdAt: "desc" },
-          },
-          submission: {
-            select: {
-              id: true,
-              type: true,
-              rawText: true,
-              url: true,
-              imageUrl: true,
-              imageStorageKey: true,
-              imageMimeType: true,
-              language: true,
-              status: true,
-              createdAt: true,
-              imageAnalysis: true,
-              claims: {
-                select: {
-                  id: true,
-                  text: true,
-                  checkable: true,
-                  aiVerdict: true,
-                  aiConfidence: true,
-                  finalVerdict: true,
-                },
-              },
-            },
-          },
-        },
-      }),
+      getReviewerClaimById(claimId),
       prisma.auditLog
         .findFirst({
           where: { entity: "Claim", entityId: claimId, event: "CLAIM_V2_ASSESSMENT" },
@@ -122,22 +58,12 @@ export async function GET(req, { params }) {
       };
     });
 
-    const sanitizedSubmission = {
-      ...claim.submission,
-      imageAccessUrl: claim.submission.imageStorageKey
-        ? `/api/submissions/${claim.submission.id}/image`
-        : claim.submission.imageUrl || null,
-      imageStorageKey: undefined,
-    };
-
     return NextResponse.json({
       status: "success",
       data: {
         ...claim,
-        supportCount: claim._count?.supports ?? 0,
         evidence: hydratedEvidence,
         v2Metadata: v2Audit?.metadata || null,
-        submission: sanitizedSubmission,
       },
     });
   } catch (err) {

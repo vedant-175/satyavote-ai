@@ -58,7 +58,7 @@ export default function ForgotPasswordPage() {
             Reset Your Password
           </h1>
           <p className="text-xs sm:text-sm text-[#F1F0E8]/90 leading-relaxed">
-            Enter the email address for your citizen submitter or reviewer account. Reset links expire after 30 minutes.
+            Enter the exact email address used to create your citizen submitter or reviewer account. We will send a 30-minute reset link to that email.
           </p>
         </div>
 

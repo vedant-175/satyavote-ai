@@ -7,7 +7,6 @@ import {
   buildRateLimitErrorResponse,
 } from "@/lib/security/rate-limit";
 import {
-  getUserProfile,
   profileUpdateSchema,
   updateUserProfile,
 } from "@/lib/security/password";
@@ -21,15 +20,17 @@ export async function GET() {
     const { user, errorResponse } = await enforceRbac(["SUBMITTER", "REVIEWER"]);
     if (errorResponse) return errorResponse;
 
-    const profile = await getUserProfile(user.id);
-    if (!profile) {
-      return NextResponse.json(
-        { error: { code: "NOT_FOUND", message: "User profile not found." } },
-        { status: 404 }
-      );
-    }
-
-    return NextResponse.json({ status: "success", data: profile });
+    return NextResponse.json({
+      status: "success",
+      data: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+      },
+    });
   } catch (err) {
     console.error("[Profile GET] Error:", err);
     return NextResponse.json(

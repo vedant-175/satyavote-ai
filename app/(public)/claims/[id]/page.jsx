@@ -3,49 +3,64 @@ import { prisma } from "@/lib/db/prisma";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ExternalLink } from "lucide-react";
-import { getCurrentUser } from "@/lib/security/rbac";
+import { getCurrentUser, peekJwtSession } from "@/lib/security/rbac";
 import { CommunitySupportButton } from "@/components/claims/CommunitySupportButton";
 
-const getPublishedClaim = cache(async (id) => {
-  return await prisma.claim.findUnique({
-    where: { id },
-    select: {
-      id: true,
-      text: true,
-      originalText: true,
-      language: true,
-      aiVerdict: true,
-      aiConfidence: true,
-      aiReasoning: true,
-      finalVerdict: true,
-      finalNote: true,
-      publishedAt: true,
-      topic: true,
-      state: true,
-      repeatCount: true,
-      evidence: {
-        select: {
-          id: true,
-          kind: true,
-          sourceName: true,
-          title: true,
-          snippet: true,
-          url: true,
-          stance: true,
+const getPublishedClaim = cache(async (id, userId = null) => {
+  const [claim, evidence, supportCount, userSupportRow] = await Promise.all([
+    prisma.claim.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        text: true,
+        originalText: true,
+        language: true,
+        aiVerdict: true,
+        aiConfidence: true,
+        aiReasoning: true,
+        finalVerdict: true,
+        finalNote: true,
+        publishedAt: true,
+        topic: true,
+        state: true,
+        repeatCount: true,
+        reviewedBy: {
+          select: { name: true, role: true },
         },
-        orderBy: { createdAt: "asc" },
+        submission: {
+          select: { type: true, url: true, createdAt: true },
+        },
       },
-      reviewedBy: {
-        select: { name: true, role: true },
+    }),
+    prisma.evidence.findMany({
+      where: { claimId: id },
+      select: {
+        id: true,
+        kind: true,
+        sourceName: true,
+        title: true,
+        snippet: true,
+        url: true,
+        stance: true,
       },
-      submission: {
-        select: { type: true, url: true, createdAt: true },
-      },
-      _count: {
-        select: { supports: true },
-      },
-    },
-  });
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.claimSupport.count({ where: { claimId: id } }),
+    userId
+      ? prisma.claimSupport.findUnique({
+          where: { userId_claimId: { userId, claimId: id } },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+  ]);
+
+  if (!claim) return null;
+  return {
+    ...claim,
+    evidence,
+    _count: { supports: supportCount },
+    ...(userId ? { supports: userSupportRow ? [{ id: userSupportRow.id }] : [] } : {}),
+  };
 });
 
 function getVerdictLabel(verdict) {
@@ -190,20 +205,28 @@ export async function generateMetadata({ params }) {
 }
 
 export default async function ShareableClaimPage({ params }) {
-  const { id } = await params;
-  const [claim, user] = await Promise.all([getPublishedClaim(id), getCurrentUser()]);
+  const [{ id }, jwtUser] = await Promise.all([params, peekJwtSession()]);
+  const [claim, user] = await Promise.all([
+    getPublishedClaim(id, jwtUser?.id || null),
+    jwtUser ? getCurrentUser() : Promise.resolve(null),
+  ]);
 
   if (!claim || !claim.finalVerdict || !claim.publishedAt) {
     notFound();
   }
 
-  const userSupportRow = user
-    ? await prisma.claimSupport.findUnique({
+  let userSupported = false;
+  if (user) {
+    if (jwtUser?.id === user.id && Array.isArray(claim.supports)) {
+      userSupported = claim.supports.length > 0;
+    } else {
+      const userSupportRow = await prisma.claimSupport.findUnique({
         where: { userId_claimId: { userId: user.id, claimId: id } },
         select: { id: true },
-      })
-    : null;
-  const userSupported = Boolean(userSupportRow);
+      });
+      userSupported = Boolean(userSupportRow);
+    }
+  }
 
   const finalVerdictLabel = getVerdictLabel(claim.finalVerdict);
   const verdictStyles = getVerdictEditorialStyles(claim.finalVerdict);

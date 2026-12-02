@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/security/rbac";
-import { getUserProfile } from "@/lib/security/password";
 import { SettingsClient } from "./settings-client";
 
 export const dynamic = "force-dynamic";
@@ -16,10 +15,5 @@ export default async function ProfileSettingsPage() {
     redirect("/login?callbackUrl=/settings");
   }
 
-  const profile = await getUserProfile(user.id);
-  if (!profile) {
-    redirect("/login?callbackUrl=/settings");
-  }
-
-  return <SettingsClient initialProfile={JSON.parse(JSON.stringify(profile))} />;
+  return <SettingsClient initialProfile={JSON.parse(JSON.stringify(user))} />;
 }

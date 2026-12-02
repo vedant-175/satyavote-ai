@@ -68,6 +68,7 @@ async function runTests() {
             status: "AI_SUGGESTED",
         },
     });
+    try {
     const claimUp = await prisma.claim.create({
         data: {
             submissionId: testSub.id,
@@ -144,6 +145,9 @@ async function runTests() {
     console.log(`\n========================================================`);
     console.log(`🏁 PHASE 8 TESTS COMPLETE: ${passed} PASSED, 0 FAILED`);
     console.log(`========================================================\n`);
+    } finally {
+        await prisma.submission.delete({ where: { id: testSub.id } }).catch(() => {});
+    }
 }
 runTests().catch((err) => {
     console.error("Test failed with error:", err);

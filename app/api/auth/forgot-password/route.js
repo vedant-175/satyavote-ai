@@ -50,8 +50,10 @@ export async function POST(req) {
     }
 
     const baseUrl = resolveAppBaseUrl(req);
+    const expectedRole = parsed.data.expectedRole;
     const result = await requestPasswordReset({
       email: normalizedEmail,
+      expectedRole,
       baseUrl,
       clientIp,
     });
@@ -62,10 +64,34 @@ export async function POST(req) {
           error: {
             code: "ACCOUNT_NOT_FOUND",
             message:
-              "No account found with this email address. Please enter the exact email used to create your account.",
+              "No account found with this email address. Please enter the exact email used for your account.",
           },
         },
         { status: 404 }
+      );
+    }
+
+    if (result.statusBlocked) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "ACCOUNT_SUSPENDED",
+            message: "This account is suspended and cannot reset its password.",
+          },
+        },
+        { status: 403 }
+      );
+    }
+
+    if (result.roleMismatch) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "ROLE_MISMATCH",
+            message: `This email does not match any active ${expectedRole} account credentials. Password reset is denied.`,
+          },
+        },
+        { status: 403 }
       );
     }
 

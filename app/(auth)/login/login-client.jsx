@@ -16,9 +16,16 @@ export function LoginClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const callbackUrl = searchParams.get("callbackUrl") || "/";
+  const roleParam = searchParams.get("role");
+  const initialRole =
+    roleParam === "ADMIN" || callbackUrl.startsWith("/admin")
+      ? "ADMIN"
+      : roleParam === "REVIEWER" || callbackUrl.startsWith("/reviewer")
+      ? "REVIEWER"
+      : "SUBMITTER";
 
-  // Top level role selection: "SUBMITTER" vs "REVIEWER"
-  const [selectedRole, setSelectedRole] = useState("SUBMITTER");
+  // Top level role selection: "SUBMITTER" vs "REVIEWER" vs "ADMIN"
+  const [selectedRole, setSelectedRole] = useState(initialRole);
 
   // For submitter: "SIGNIN" vs "REGISTER"
   const [submitterMode, setSubmitterMode] = useState("SIGNIN");
@@ -185,7 +192,7 @@ export function LoginClient() {
           </p>
         </div>
 
-        {/* Role Selector Tabs: Submitter vs Reviewer */}
+        {/* Role Selector Tabs: Submitter vs Reviewer vs Admin */}
         <div className="flex rounded-lg bg-[#22271F] p-1 border border-[#454D3E]">
           <button
             type="button"
@@ -215,7 +222,22 @@ export function LoginClient() {
                 : "text-[#B9BBAF] hover:text-[#F1F0E8]"
             }`}
           >
-            Fact-Check Reviewer
+            Reviewer
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedRole("ADMIN");
+              setError(null);
+              setSuccessMessage(null);
+            }}
+            className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+              selectedRole === "ADMIN"
+                ? "bg-[#252A24] text-[#F1F0E8] border border-[#454D3E] shadow-sm"
+                : "text-[#B9BBAF] hover:text-[#F1F0E8]"
+            }`}
+          >
+            Administrator
           </button>
         </div>
 
@@ -290,7 +312,7 @@ export function LoginClient() {
                       Password
                     </label>
                     <Link
-                      href="/forgot-password"
+                      href="/forgot-password?role=SUBMITTER"
                       className="text-[11px] text-[#A3D995] hover:underline"
                     >
                       Forgot password?
@@ -472,7 +494,7 @@ export function LoginClient() {
                     Password
                   </label>
                   <Link
-                    href="/forgot-password"
+                    href="/forgot-password?role=REVIEWER"
                     className="text-[11px] text-[#A3D995] hover:underline"
                   >
                     Forgot password?
@@ -540,6 +562,79 @@ export function LoginClient() {
                   )}
                 </button>
               </div>
+            </form>
+          </div>
+        )}
+
+        {/* ADMIN INTERFACE (Sign-In Only — No Public Account Creation) */}
+        {selectedRole === "ADMIN" && (
+          <div className="bg-[#252A24] border border-[#454D3E] rounded-lg p-5 sm:p-6 space-y-4 shadow-md">
+            <div className="rounded-md bg-[#1C211C] p-3 border border-[#454D3E] text-xs text-[#B9BBAF] leading-relaxed">
+              <strong className="text-[#F1F0E8] block mb-0.5">Authorized Platform Administrators</strong>
+              Administrator accounts are provisioned via server governance only. Public registration is not permitted.
+            </div>
+
+            <form onSubmit={handleLogin} className="space-y-4 pt-1">
+              <div>
+                <label className="block text-xs font-medium text-[#F1F0E8] mb-1.5">
+                  Administrator Email Address
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  placeholder="admin@example.com"
+                  className="w-full px-3.5 py-2 text-sm rounded-md bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] placeholder:text-[#B9BBAF]/50 focus:border-[#788766] focus:outline-none transition-colors"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-medium text-[#F1F0E8]">
+                    Password
+                  </label>
+                  <Link
+                    href="/forgot-password?role=ADMIN"
+                    className="text-[11px] text-[#A3D995] hover:underline"
+                  >
+                    Forgot password?
+                  </Link>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    placeholder="••••••••••••"
+                    className="w-full px-3.5 py-2 pr-10 text-sm rounded-md bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] placeholder:text-[#B9BBAF]/50 focus:border-[#788766] focus:outline-none transition-colors"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#B9BBAF] hover:text-[#F1F0E8] transition-colors cursor-pointer"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading || loadingDemo}
+                className="w-full py-2.5 px-4 rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs active:scale-[0.99] disabled:opacity-50"
+              >
+                {loading && !loadingDemo ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-[#F1F0E8]" />
+                    <span>Signing In...</span>
+                  </>
+                ) : (
+                  <span>Sign In as Administrator</span>
+                )}
+              </button>
             </form>
           </div>
         )}

@@ -62,6 +62,15 @@ export function AdminHeader({ user, onOpenMobileNav }) {
               <Settings className="w-3.5 h-3.5 text-[#A3D995]" />
               <span>Account &amp; Password Settings</span>
             </Link>
+            <Link
+              href="/forgot-password?role=ADMIN"
+              onClick={() => setMenuOpen(false)}
+              role="menuitem"
+              className="flex items-center gap-2 px-3.5 py-2 text-[#B9BBAF] hover:text-[#F1F0E8] hover:bg-[#2D332C]"
+            >
+              <Settings className="w-3.5 h-3.5 text-[#F0B873]" />
+              <span>Email Password Reset</span>
+            </Link>
             <button
               type="button"
               role="menuitem"

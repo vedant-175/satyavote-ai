@@ -11,6 +11,10 @@ export function Navbar({ user }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const isLoginPage = pathname === "/login";
 
+  if (pathname.startsWith("/admin")) {
+    return null;
+  }
+
   // Navigation bar links: Home, Public Claims, Analytics & Trends
   const navLinks = [
     { href: "/", label: "Home" },
@@ -80,6 +84,20 @@ export function Navbar({ user }) {
               }`}
             >
               Review Queue
+            </Link>
+          )}
+
+          {/* Role-based navigation for Admin */}
+          {user?.role === "ADMIN" && (
+            <Link
+              href="/admin"
+              className={`px-3 py-1.5 rounded-md transition-all duration-200 ${
+                pathname.startsWith("/admin")
+                  ? "text-[#F1F0E8] bg-[#2D332C] font-semibold border border-[#454D3E]"
+                  : "text-[#A3D995] hover:text-[#F1F0E8] hover:bg-[#252A24] font-medium"
+              }`}
+            >
+              Admin Portal
             </Link>
           )}
         </nav>
@@ -184,6 +202,20 @@ export function Navbar({ user }) {
               }`}
             >
               Review Queue
+            </Link>
+          )}
+
+          {user?.role === "ADMIN" && (
+            <Link
+              href="/admin"
+              onClick={() => setMobileMenuOpen(false)}
+              className={`block px-3 py-2 rounded-md text-xs font-medium ${
+                pathname.startsWith("/admin")
+                  ? "text-[#F1F0E8] bg-[#2D332C] font-semibold border border-[#454D3E]"
+                  : "text-[#A3D995] hover:bg-[#252A24]"
+              }`}
+            >
+              Admin Portal
             </Link>
           )}
 

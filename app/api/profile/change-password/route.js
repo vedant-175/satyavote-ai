@@ -15,7 +15,7 @@ import { changePasswordSchema, changeUserPassword } from "@/lib/security/passwor
  */
 export async function POST(req) {
   try {
-    const { user, errorResponse } = await enforceRbac(["SUBMITTER", "REVIEWER"]);
+    const { user, errorResponse } = await enforceRbac(["SUBMITTER", "REVIEWER", "ADMIN"]);
     if (errorResponse) return errorResponse;
 
     const clientIp = getClientIp(req);

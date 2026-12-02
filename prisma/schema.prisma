@@ -14,6 +14,7 @@ model User {
   email              String           @unique
   passwordHash       String
   role               Role             @default(SUBMITTER)
+  status             AccountStatus    @default(ACTIVE)
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
   tokenVersion       Int              @default(1)
@@ -25,6 +26,7 @@ model User {
   passwordResetTokens PasswordResetToken[] @relation("UserPasswordResetTokens")
 
   @@index([role])
+  @@index([status])
 }
 
 model Submission {
@@ -304,6 +306,12 @@ model PasswordResetToken {
 enum Role {
   SUBMITTER
   REVIEWER
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
 }
 
 enum SubmissionType {

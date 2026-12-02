@@ -122,13 +122,21 @@ export function SettingsClient({ initialHealth }) {
           </div>
         </div>
 
-        <Link
-          href="/settings"
-          className="px-3.5 py-2 rounded-lg bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs text-[#F1F0E8] inline-flex items-center gap-2"
-        >
-          <KeyRound className="w-3.5 h-3.5" />
-          <span>My Account Settings</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/settings"
+            className="px-3.5 py-2 rounded-lg bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs text-[#F1F0E8] inline-flex items-center gap-2"
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>My Account Settings</span>
+          </Link>
+          <Link
+            href="/forgot-password?role=ADMIN"
+            className="px-3.5 py-2 rounded-lg bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs text-[#F0B873] inline-flex items-center gap-2"
+          >
+            <span>Forgot / Email Reset Password</span>
+          </Link>
+        </div>
       </section>
     </div>
   );

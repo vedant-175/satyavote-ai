@@ -54,6 +54,26 @@ async function runAuthProfilePasswordTests() {
     },
   });
 
+  const adminUser = await prisma.user.create({
+    data: {
+      name: "Admin Auth Test",
+      email: `adm.auth.${ts}@test.local`,
+      passwordHash: initialHash,
+      role: "ADMIN",
+      status: "ACTIVE",
+    },
+  });
+
+  const suspendedUser = await prisma.user.create({
+    data: {
+      name: "Suspended Auth Test",
+      email: `susp.auth.${ts}@test.local`,
+      passwordHash: initialHash,
+      role: "SUBMITTER",
+      status: "SUSPENDED",
+    },
+  });
+
   try {
     console.log("--- 1. Password Policy & Route Auth Guard Checks ---");
     assert(passwordStrengthSchema.safeParse("short1").success === false, "Short password (<8 chars) rejected");
@@ -86,7 +106,10 @@ async function runAuthProfilePasswordTests() {
     const unknownForgotRes = await forgotPostRoute(
       new NextRequest("http://localhost/api/auth/forgot-password", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-forwarded-for": `203.0.113.${(ts % 200) + 1}`,
+        },
         body: JSON.stringify({ email: `nobody.${ts}@test.local` }),
       })
     );
@@ -216,11 +239,101 @@ async function runAuthProfilePasswordTests() {
 
     const revInDb = await prisma.user.findUnique({ where: { id: revUser.id } });
     assert(await bcrypt.compare("ReviewerNew77", revInDb.passwordHash), "Reviewer new password hash verified in database");
-  } finally {
-    await prisma.auditLog.deleteMany({
-      where: { entity: "User", entityId: { in: [subUser.id, revUser.id] } },
+
+    console.log("\n--- 4. RBAC-Enforced Forgot Password Validation (ADMIN / REVIEWER / SUBMITTER) ---");
+    const subOnAdminReset = await forgotPostRoute(
+      new NextRequest("http://localhost/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.21" },
+        body: JSON.stringify({ email: subUser.email, expectedRole: "ADMIN" }),
+      })
+    );
+    const subOnAdminJson = await subOnAdminReset.json();
+    assert(
+      subOnAdminReset.status === 403 && subOnAdminJson.error?.code === "ROLE_MISMATCH",
+      "SUBMITTER email rejected with 403 ROLE_MISMATCH on ADMIN password reset"
+    );
+
+    const revOnAdminReset = await forgotPostRoute(
+      new NextRequest("http://localhost/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.22" },
+        body: JSON.stringify({ email: revUser.email, expectedRole: "ADMIN" }),
+      })
+    );
+    assert(revOnAdminReset.status === 403, "REVIEWER email rejected with 403 ROLE_MISMATCH on ADMIN password reset");
+
+    const adminOnRevReset = await forgotPostRoute(
+      new NextRequest("http://localhost/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.23" },
+        body: JSON.stringify({ email: adminUser.email, expectedRole: "REVIEWER" }),
+      })
+    );
+    assert(adminOnRevReset.status === 403, "ADMIN email rejected with 403 ROLE_MISMATCH on REVIEWER password reset");
+
+    const adminOnSubReset = await forgotPostRoute(
+      new NextRequest("http://localhost/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.24" },
+        body: JSON.stringify({ email: adminUser.email, expectedRole: "SUBMITTER" }),
+      })
+    );
+    assert(adminOnSubReset.status === 403, "ADMIN email rejected with 403 ROLE_MISMATCH on SUBMITTER password reset");
+
+    const suspendedReset = await forgotPostRoute(
+      new NextRequest("http://localhost/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.25" },
+        body: JSON.stringify({ email: suspendedUser.email, expectedRole: "SUBMITTER" }),
+      })
+    );
+    const suspendedJson = await suspendedReset.json();
+    assert(
+      suspendedReset.status === 403 && suspendedJson.error?.code === "ACCOUNT_SUSPENDED",
+      "SUSPENDED account blocked from resetting password with 403 ACCOUNT_SUSPENDED"
+    );
+
+    const validAdminReset = await forgotPostRoute(
+      new NextRequest("http://localhost/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.26" },
+        body: JSON.stringify({ email: adminUser.email, expectedRole: "ADMIN" }),
+      })
+    );
+    const validAdminJson = await validAdminReset.json();
+    assert(
+      validAdminReset.status === 200 && Boolean(validAdminJson.data?.devPreviewResetUrl),
+      "Matching ADMIN email passes RBAC check and issues password reset link"
+    );
+
+    const adminToken = new URL(validAdminJson.data.devPreviewResetUrl).searchParams.get("token");
+    const adminResetFinish = await resetPasswordWithToken({
+      token: adminToken,
+      newPassword: "AdminUpdated99",
+      clientIp: "127.0.0.1",
     });
-    await prisma.user.deleteMany({ where: { id: { in: [subUser.id, revUser.id] } } });
+    assert(
+      adminResetFinish.status === 200 && adminResetFinish.data?.role === "ADMIN",
+      "ADMIN reset token updates password cleanly and returns role=ADMIN"
+    );
+  } finally {
+    const cleanupIds = [subUser.id, revUser.id, adminUser.id, suspendedUser.id];
+    await prisma.rateLimitBucket.deleteMany({
+      where: {
+        OR: [
+          { key: { startsWith: "pw-reset:ip:203.0.113." } },
+          { key: { startsWith: "pw-reset:email:" } },
+        ],
+      },
+    });
+    await prisma.passwordResetToken.deleteMany({
+      where: { userId: { in: cleanupIds } },
+    });
+    await prisma.auditLog.deleteMany({
+      where: { entity: "User", entityId: { in: cleanupIds } },
+    });
+    await prisma.user.deleteMany({ where: { id: { in: cleanupIds } } });
     await prisma.$disconnect();
   }
 

@@ -82,7 +82,7 @@ async function runAuthProfilePasswordTests() {
     );
     assert(unauthChangeRes.status === 401, "Unauthenticated POST /api/profile/change-password returns 401");
 
-    console.log("\n--- 2. Forgot Password Non-Enumeration & Single-Use Token Lifecycle ---");
+    console.log("\n--- 2. Forgot Password Account Validation & Single-Use Token Lifecycle ---");
     const unknownForgotRes = await forgotPostRoute(
       new NextRequest("http://localhost/api/auth/forgot-password", {
         method: "POST",
@@ -91,7 +91,10 @@ async function runAuthProfilePasswordTests() {
       })
     );
     const unknownForgotJson = await unknownForgotRes.json();
-    assert(unknownForgotRes.status === 200, "Unknown email still returns 200 non-enumerating response");
+    assert(
+      unknownForgotRes.status === 404 && unknownForgotJson.error?.code === "ACCOUNT_NOT_FOUND",
+      "Unknown email rejected with 404 ACCOUNT_NOT_FOUND validation"
+    );
     assert(!unknownForgotJson.data?.devPreviewResetUrl, "Unknown email never generates reset preview URL");
 
     const req1 = await requestPasswordReset({

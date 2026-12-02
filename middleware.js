@@ -5,6 +5,8 @@ export default NextAuth(authConfig).auth;
 
 export const config = {
   matcher: [
+    "/admin/:path*",
+    "/admin",
     "/reviewer/:path*",
     "/submit/:path*",
     "/submit",

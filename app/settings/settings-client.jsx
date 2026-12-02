@@ -34,9 +34,18 @@ export function SettingsClient({ initialProfile }) {
   const [passwordMsg, setPasswordMsg] = useState(null);
   const [passwordError, setPasswordError] = useState(null);
 
-  const backHref = profile?.role === "REVIEWER" ? "/reviewer" : "/dashboard";
+  const backHref =
+    profile?.role === "ADMIN"
+      ? "/admin"
+      : profile?.role === "REVIEWER"
+      ? "/reviewer"
+      : "/dashboard";
   const backLabel =
-    profile?.role === "REVIEWER" ? "Back to Reviewer Queue" : "Back to Submitter Dashboard";
+    profile?.role === "ADMIN"
+      ? "Back to Admin Portal"
+      : profile?.role === "REVIEWER"
+      ? "Back to Reviewer Queue"
+      : "Back to Submitter Dashboard";
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();

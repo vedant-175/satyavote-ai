@@ -17,7 +17,7 @@ import {
  */
 export async function GET() {
   try {
-    const { user, errorResponse } = await enforceRbac(["SUBMITTER", "REVIEWER"]);
+    const { user, errorResponse } = await enforceRbac(["SUBMITTER", "REVIEWER", "ADMIN"]);
     if (errorResponse) return errorResponse;
 
     return NextResponse.json({
@@ -46,7 +46,7 @@ export async function GET() {
  */
 export async function PATCH(req) {
   try {
-    const { user, errorResponse } = await enforceRbac(["SUBMITTER", "REVIEWER"]);
+    const { user, errorResponse } = await enforceRbac(["SUBMITTER", "REVIEWER", "ADMIN"]);
     if (errorResponse) return errorResponse;
 
     const clientIp = getClientIp(req);

@@ -16,7 +16,8 @@ SatyaVote AI enables citizens to submit election-related news links, text claims
 - **Verification Engine V2.1 & Deterministic Arbitration:** Strict election-domain intake & auto-rejection gate (`lib/domain/election-scope.js`, preventing `userProvidedHint` from rescuing non-election images in `ocr.js`/`image/index.js`), atomic claim extraction (`claim-extraction.v2`) with zero 250-char fallback synthesis, English-only normalization gate, entity/date/location-aware evidence queries across ECI/PIB/Fact Check/Tavily, proposition-level evidence assessment (`lib/evidence/assess.js`), 5-tier Google Fact Check exact-claim scoring (`scoreFactCheckMatch`), syndicated wire copy clustering, image misattribution checks, and authoritative deterministic scoring (`lib/scoring/score.js`) with **no artificial confidence floors**, single-source certainty capping (`<= 0.74 < 0.80`), and `confidenceMeta` factor transparency on `/result/[id]`.
 - **Durable Background Job Queue:** Persistent PostgreSQL `PipelineJob` table (`PENDING` -> `RUNNING` -> `COMPLETED` | `FAILED` backoff retries -> `DEAD_LETTER`), idempotent stage tracking via `(submissionId, step, attempt)`, stale lease recovery, and authenticated worker endpoint `/api/pipeline/worker` (`CRON_SECRET`).
 - **Private Object Storage:** Binary image uploads (JPG/PNG/WEBP, 5 MB streamed limit, magic-byte & MIME verified) are stored in a **private** Supabase Storage bucket (`submission-images`) outside PostgreSQL and served solely through authenticated proxy `/api/submissions/[id]/image`.
-- **Distributed Rate Limiting & Auth Hardening:** Shared Supabase PostgreSQL `RateLimitBucket` rate limiter across serverless instances, `User.tokenVersion` session revocation sync, fail-closed `AUTH_SECRET` (>= 32 chars) and `USE_MOCKS=false` runtime guards, and non-destructive seeding (`prisma/seed.js` refuses production).
+- **Distributed Rate Limiting & Auth Hardening:** Shared Supabase PostgreSQL `RateLimitBucket` rate limiter across serverless instances, `User.tokenVersion` session revocation sync, account suspension (`AccountStatus`), fail-closed `AUTH_SECRET` (>= 32 chars) and `USE_MOCKS=false` runtime guards, and non-destructive seeding (`prisma/seed.js` refuses production).
+- **Administrative Governance Portal (`/admin`):** Server-side RBAC-isolated portal (`ADMIN` role only via `requireAdmin`, `isAdmin`, `enforceAdminRbac`) providing live database metrics/visualizations, user search & suspension/reactivation, role lifecycle management (blocking self-demotion and protecting the last active `ADMIN`), read-only submission & reviewer workload oversight (preserving accredited `REVIEWER` exclusive claim adjudication authority), immutable audit log inspection with secret redaction, durable pipeline monitoring & `FAILED`/`DEAD_LETTER` retry controls, and integration health checks.
 - **Human Review Workbench & Public Analytics:** DB-paginated reviewer queue (`/reviewer`), duplicate match resolution & support velocity monitoring (`/api/reviewer/duplicates`), optimistic `Claim.version` concurrency lock, mandatory retrieved-evidence gate for categorical approvals, append-only `ReviewAction` + `AuditLog` audit trails, and live non-demo analytics (`/analytics`).
 - **Duplicate Claim Detection & Community `+1 Support`:** Pre-submission duplicate detection (`POST /api/claims/check-duplicates`) checks normalized factual propositions, years, dates, constituencies/states, candidates, quantities, and factual polarity (never merging contradictory or unrelated claims). Users can link duplicate submissions (`POST /api/submissions/link-duplicate`) or toggle **Community `+1 Support`** (`POST`/`DELETE /api/claims/[id]/support`, unique `(userId, claimId)` constraint). **Community support signals attention priority only — it is never evidence of truth and never affects AI or reviewer verdicts.**
 
@@ -32,11 +33,12 @@ SatyaVote AI enables citizens to submit election-related news links, text claims
 | `/methodology` | Public | Verification methodology, ethics notice, and platform limitations |
 | `/login`, `/register` | Public | Submitter sign-in / registration and Fact-Check Reviewer sign-in |
 | `/forgot-password`, `/reset-password` | Public | Self-service password reset request & token-verified credential update |
-| `/settings` | Submitter & Reviewer | Authenticated profile settings (display name & current-password-verified change) |
+| `/settings` | Submitter, Reviewer & Admin | Authenticated profile settings (display name & current-password-verified change) |
 | `/dashboard` | Submitter | Personal submission tracker & metrics |
 | `/submit` | Submitter / Reviewer | Authenticated LINK / TEXT / IMAGE intake form |
 | `/result/[id]` | Owner / Reviewer (or Public if `PUBLISHED`) | Stepper progress, forensic summary, retry button (`FAILED`/`RECEIVED`), and cited evidence |
 | `/reviewer`, `/reviewer/claim/[id]` | Reviewer | DB-paginated priority review desk, provenance inspection, Approve / Override / Escalate |
+| `/admin`, `/admin/users`, `/admin/roles`, `/admin/submissions`, `/admin/reviewers`, `/admin/audit-logs`, `/admin/monitoring`, `/admin/settings` | Admin | Operational oversight, user suspension, RBAC role changes, pipeline monitoring, immutable audit logs & integration health |
 
 ---
 
@@ -54,17 +56,23 @@ SatyaVote AI enables citizens to submit election-related news links, text claims
    ```
 2. **Configure environment variables:**
    Copy `.env.example` to `.env` and fill all 17 variables (`DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET`, `AUTH_TRUST_HOST`, `NEXTAUTH_URL`, `NEXT_PUBLIC_APP_URL`, `AI_PROVIDER`, `GEMINI_API_KEY`, `GOOGLE_FACTCHECK_API_KEY`, `SEARCH_PROVIDER`, `SEARCH_API_KEY`, `REVERSE_IMAGE_API_KEY`, `STORAGE_BUCKET`, `STORAGE_URL`, `STORAGE_KEY`, `CRON_SECRET`, `USE_MOCKS`).
-3. **Apply schema migration & generate Prisma Client:**
+3. **Apply schema migrations & generate Prisma Client:**
    ```bash
    npx prisma validate
    npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/202611300001_production_integrity_hardening/migration.sql
+   npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/202612030001_admin_portal_rbac_and_status/migration.sql
    npx prisma generate
    ```
-4. **Optional idempotent dev seed (strictly disabled in production):**
+4. **Provision the initial administrator account (one-time server CLI, never automatic on startup):**
+   First register or create an existing account, then run from a server shell with `.env` loaded:
+   ```bash
+   npm run admin:provision -- --email <existing-account-email> --confirm
+   ```
+5. **Optional idempotent dev seed (strictly disabled in production):**
    ```bash
    ALLOW_DEV_SEED=true npm run db:seed
    ```
-5. **Start the development server:**
+6. **Start the development server:**
    ```bash
    npm run dev
    ```
@@ -99,6 +107,7 @@ npm run build
 ```
 
 Additional security/provenance suites included in `npm test`:
+- `tests/admin-portal.test.js` (`npm run test:admin`) — ADMIN RBAC boundaries, initial CLI provisioning (`--confirm` safety), role lifecycle & last-admin protection, account suspension & `tokenVersion` revocation, oversight projections, audit log immutability/redaction, monitoring retry safety, and health check secret non-disclosure
 - `tests/authorization-security.test.js` — endpoint RBAC, non-leaking cross-citizen isolation, pipeline retry restrictions, production fail-closed checks
 - `tests/evidence-provenance.test.js` — live retrieval SHA-256 hashing, lookalike rejection, unretrieved-snippet neutralization, ID validation & conservative score reconciliation
 - `tests/pipeline-storage-ssrf.test.js` — DNS rebinding/redirect-loop SSRF, private object storage upload/read/cleanup, PostgreSQL rate limiter, durable job backoff & `DEAD_LETTER`
@@ -127,7 +136,7 @@ Configure all 17 variables from `.env.example` in **Vercel → Project → Setti
 
 ## 6. Architecture Docs & Limitations
 
-- **PostgreSQL Migration Files:** Apply additive migrations in `prisma/migrations/` (`202611300001_production_integrity_hardening`, `202612010001_duplicate_detection_community_support`, and `202612020001_password_reset_tokens`) via `prisma db execute --schema prisma/schema.prisma --file ...` before `npx prisma generate`.
+- **PostgreSQL Migration Files:** Apply additive migrations in `prisma/migrations/` (`202611300001_production_integrity_hardening`, `202612010001_duplicate_detection_community_support`, `202612020001_password_reset_tokens`, and `202612030001_admin_portal_rbac_and_status`) via `prisma db execute --schema prisma/schema.prisma --file ...` before `npx prisma generate`.
 
 - **Architecture, API Auth Matrix, Provenance & Rollback:** [`docs/architecture.md`](docs/architecture.md)
 - **Security Audit & Limitations:** [`docs/security-review.md`](docs/security-review.md)

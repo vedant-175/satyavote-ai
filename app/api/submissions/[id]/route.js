@@ -1,8 +1,9 @@
 import { NextResponse, after } from "next/server";
-import { getCurrentUser } from "@/lib/security/rbac";
+import { getCurrentUser, peekJwtSession } from "@/lib/security/rbac";
 import { processPipelineJob } from "@/lib/pipeline/queue";
 import {
   fetchSubmissionForAuthorizedDetail,
+  fetchSubmissionV2MetadataBySubmissionId,
   getAuthorizedSubmissionDetail,
 } from "@/lib/submissions/service";
 
@@ -14,16 +15,21 @@ export const maxDuration = 60;
  */
 export async function GET(_req, { params }) {
   try {
-    const { id } = await params;
-    const [user, preloadedSubmission] = await Promise.all([
-      getCurrentUser(),
-      fetchSubmissionForAuthorizedDetail(id),
+    const [{ id }, jwtUser] = await Promise.all([params, peekJwtSession()]);
+    const preloadedUserId = jwtUser?.id || null;
+
+    const [user, preloadedSubmission, preloadedV2Map] = await Promise.all([
+      jwtUser ? getCurrentUser() : Promise.resolve(null),
+      fetchSubmissionForAuthorizedDetail(id, preloadedUserId),
+      fetchSubmissionV2MetadataBySubmissionId(id),
     ]);
 
     const result = await getAuthorizedSubmissionDetail({
       id,
       user,
       preloadedSubmission,
+      preloadedV2Map,
+      preloadedUserId,
       onScheduleRecovery: (jobId) => {
         try {
           after(() => processPipelineJob(jobId).catch(() => {}));

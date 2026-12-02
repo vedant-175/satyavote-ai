@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { enforceRbac, getCurrentUser } from "@/lib/security/rbac";
+import { enforceRbac, getCurrentUser, peekJwtSession } from "@/lib/security/rbac";
 import {
   checkRateLimit,
   getClientIp,
@@ -19,22 +19,28 @@ import {
 export async function GET(req, { params }) {
   try {
     const clientIp = getClientIp(req);
-    const { id: claimId } = await params;
+    const [{ id: claimId }, jwtUser] = await Promise.all([params, peekJwtSession()]);
 
-    const [rateLimit, user] = await Promise.all([
+    const [rateLimit, user, outcome] = await Promise.all([
       checkRateLimit(`support-get:${clientIp}`, RATE_LIMIT_POLICIES.PUBLIC_CLAIMS),
-      getCurrentUser(),
+      jwtUser ? getCurrentUser() : Promise.resolve(null),
+      getClaimSupportStatus({ claimId, userId: jwtUser?.id || null }),
     ]);
     if (!rateLimit.success) {
       return buildRateLimitErrorResponse(NextResponse, rateLimit);
     }
 
-    const outcome = await getClaimSupportStatus({ claimId, userId: user?.id || null });
     if (outcome.error) {
       return NextResponse.json({ error: outcome.error }, { status: outcome.status });
     }
 
-    return NextResponse.json({ status: "success", data: outcome.data });
+    return NextResponse.json({
+      status: "success",
+      data: {
+        ...outcome.data,
+        userSupported: user ? outcome.data.userSupported : false,
+      },
+    });
   } catch (err) {
     console.error("[ClaimSupport GET] Error:", err);
     return NextResponse.json(

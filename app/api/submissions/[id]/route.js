@@ -2,8 +2,7 @@ import { NextResponse, after } from "next/server";
 import { getCurrentUser, peekJwtSession } from "@/lib/security/rbac";
 import { processPipelineJob } from "@/lib/pipeline/queue";
 import {
-  fetchSubmissionForAuthorizedDetail,
-  fetchSubmissionV2MetadataBySubmissionId,
+  fetchSubmissionDetailBundle,
   getAuthorizedSubmissionDetail,
 } from "@/lib/submissions/service";
 
@@ -18,17 +17,16 @@ export async function GET(_req, { params }) {
     const [{ id }, jwtUser] = await Promise.all([params, peekJwtSession()]);
     const preloadedUserId = jwtUser?.id || null;
 
-    const [user, preloadedSubmission, preloadedV2Map] = await Promise.all([
+    const [user, bundle] = await Promise.all([
       jwtUser ? getCurrentUser() : Promise.resolve(null),
-      fetchSubmissionForAuthorizedDetail(id, preloadedUserId),
-      fetchSubmissionV2MetadataBySubmissionId(id),
+      fetchSubmissionDetailBundle(id, preloadedUserId),
     ]);
 
     const result = await getAuthorizedSubmissionDetail({
       id,
       user,
-      preloadedSubmission,
-      preloadedV2Map,
+      preloadedSubmission: bundle.submission,
+      preloadedV2Map: bundle.v2Map,
       preloadedUserId,
       onScheduleRecovery: (jobId) => {
         try {

@@ -5,8 +5,7 @@ import { SettingsClient } from "./settings-client";
 export const dynamic = "force-dynamic";
 
 export default async function AdminSettingsPage() {
-  await requireAdmin();
-  const initialHealth = await getAdminSystemHealth();
+  const [, initialHealth] = await Promise.all([requireAdmin(), getAdminSystemHealth()]);
 
   return (
     <div className="space-y-6">

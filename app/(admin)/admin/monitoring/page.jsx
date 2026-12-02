@@ -5,8 +5,8 @@ import { PipelineMonitor } from "@/components/admin/PipelineMonitor";
 export const dynamic = "force-dynamic";
 
 export default async function AdminMonitoringPage() {
-  await requireAdmin();
-  const [overview, jobsData] = await Promise.all([
+  const [, overview, jobsData] = await Promise.all([
+    requireAdmin(),
     getAdminMonitoringOverview(),
     listAdminMonitoringJobs({ status: "ALL", page: 1, limit: 20 }),
   ]);

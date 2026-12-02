@@ -177,7 +177,7 @@ export function LoginClient() {
   };
 
   return (
-    <div className="flex-1 w-full bg-[#747D62] text-[#F1F0E8] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
+    <div className="flex-1 w-full text-[#F1F0E8] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-md w-full space-y-6">
         {/* Header Title */}
         <div className="text-center space-y-1.5">

@@ -5,9 +5,12 @@ import { UsersClient } from "./users-client";
 export const dynamic = "force-dynamic";
 
 export default async function AdminUsersPage({ searchParams }) {
-  const [adminUser, sp] = await Promise.all([requireAdmin(), searchParams]);
+  const sp = await searchParams;
   const initialRole = ["SUBMITTER", "REVIEWER", "ADMIN"].includes(sp?.role) ? sp.role : "ALL";
-  const initialData = await listAdminUsers({ role: initialRole, page: 1, limit: 20 });
+  const [adminUser, initialData] = await Promise.all([
+    requireAdmin(),
+    listAdminUsers({ role: initialRole, page: 1, limit: 20 }),
+  ]);
 
   return (
     <div className="space-y-6">

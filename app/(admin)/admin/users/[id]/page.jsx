@@ -5,8 +5,8 @@ import { UserDetailsPanel } from "@/components/admin/UserDetailsPanel";
 export const dynamic = "force-dynamic";
 
 export default async function AdminUserDetailPage({ params }) {
-  const [adminUser, { id }] = await Promise.all([requireAdmin(), params]);
-  const detail = await getAdminUserDetail(id);
+  const { id } = await params;
+  const [adminUser, detail] = await Promise.all([requireAdmin(), getAdminUserDetail(id)]);
 
   return (
     <UserDetailsPanel

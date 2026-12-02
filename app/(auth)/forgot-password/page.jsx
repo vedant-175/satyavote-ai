@@ -65,7 +65,7 @@ function ForgotPasswordForm() {
   };
 
   return (
-    <div className="flex-1 w-full bg-[#747D62] text-[#F1F0E8] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
+    <div className="flex-1 w-full text-[#F1F0E8] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-md w-full space-y-6">
         <div className="text-center space-y-1.5">
           <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#F1F0E8]/80">
@@ -219,7 +219,7 @@ export default function ForgotPasswordPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex-1 w-full bg-[#747D62] text-[#F1F0E8] flex items-center justify-center py-12 px-4">
+        <div className="flex-1 w-full text-[#F1F0E8] flex items-center justify-center py-12 px-4">
           <div className="text-xs font-mono text-[#F1F0E8]/80">Loading recovery form...</div>
         </div>
       }

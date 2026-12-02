@@ -148,8 +148,8 @@ export function PublicClaimsClient({
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12 w-full space-y-7 text-[#F1F0E8]">
       {/* 1. Centered Prominent Introduction */}
-      <header className="text-center space-y-3 pb-6 border-b border-[#454D3E]">
-        <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#F1F0E8]/80">
+      <header className="text-center space-y-3 pb-2">
+        <p className="text-[11px] font-mono uppercase tracking-[0.18em] text-[#F1F0E8]/85">
           Verified Election Ledger
         </p>
         <h1 className="text-3xl sm:text-4xl font-serif font-bold tracking-tight text-[#F1F0E8] transition-colors duration-200 hover:text-white">
@@ -174,7 +174,7 @@ export function PublicClaimsClient({
       </header>
 
       {/* 2. Search and Filters Toolbar */}
-      <div className="p-4 rounded-lg bg-[#252A24] border border-[#454D3E] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+      <div className="p-3.5 sm:p-4 rounded-xl bg-[#252A24] border border-[#454D3E] shadow-lg flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#B9BBAF]" />
           <input
@@ -254,7 +254,7 @@ export function PublicClaimsClient({
             </p>
           </div>
         ) : (
-          <div className="bg-[#252A24] border border-[#454D3E] rounded-lg divide-y divide-[#454D3E]">
+          <div className="bg-[#252A24] border border-[#454D3E] rounded-xl divide-y divide-[#454D3E] shadow-xl overflow-hidden">
             {claims.map((claim) => (
               <article
                 key={claim.id}

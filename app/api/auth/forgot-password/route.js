@@ -7,6 +7,7 @@ import {
 } from "@/lib/security/rate-limit";
 import {
   forgotPasswordSchema,
+  isPasswordResetEmailConfigured,
   requestPasswordReset,
   resolveAppBaseUrl,
 } from "@/lib/security/password";
@@ -61,6 +62,7 @@ export async function POST(req) {
         message:
           "If an account exists for that email address, password reset instructions have been issued.",
         delivered: result.delivered,
+        emailConfigured: isPasswordResetEmailConfigured(),
         ...(result.devPreviewResetUrl ? { devPreviewResetUrl: result.devPreviewResetUrl } : {}),
       },
     });

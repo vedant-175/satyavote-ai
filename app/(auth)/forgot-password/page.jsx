@@ -4,6 +4,15 @@ import { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Mail, Loader2, CheckCircle2, ExternalLink } from "lucide-react";
 
+function toRelativeResetHref(url) {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return url;
+  }
+}
+
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
@@ -66,17 +75,29 @@ export default function ForgotPasswordPage() {
                 <CheckCircle2 className="w-6 h-6" />
               </div>
               <div className="space-y-1.5">
-                <h2 className="text-base font-semibold text-[#F1F0E8]">Check Reset Instructions</h2>
-                <p className="text-xs text-[#B9BBAF] leading-relaxed">{result.message}</p>
+                <h2 className="text-base font-semibold text-[#F1F0E8]">
+                  {result.devPreviewResetUrl
+                    ? "Password Reset Link Ready"
+                    : result.emailConfigured === false
+                    ? "Email Delivery Not Configured"
+                    : "Check Reset Instructions"}
+                </h2>
+                <p className="text-xs text-[#B9BBAF] leading-relaxed">
+                  {result.devPreviewResetUrl
+                    ? "Use the single-use link below to choose a new password (valid for 30 minutes)."
+                    : result.emailConfigured === false
+                    ? "Automated email delivery (RESEND_API_KEY or SMTP) is not configured on this server, so no reset email could be sent. If you are already signed in, update your password directly from Profile Settings (/settings), or configure an email provider in your environment settings."
+                    : result.message}
+                </p>
               </div>
 
               {result.devPreviewResetUrl && (
                 <div className="p-3.5 rounded-lg bg-[#1C211C] border border-[#375231] text-left space-y-2">
                   <span className="text-[10px] font-mono uppercase text-[#A3D995] font-semibold block">
-                    Development Preview Reset Link (Non-Production)
+                    Local Reset Link Preview
                   </span>
                   <Link
-                    href={result.devPreviewResetUrl}
+                    href={toRelativeResetHref(result.devPreviewResetUrl)}
                     className="text-xs text-[#A3D995] hover:underline break-all inline-flex items-center gap-1"
                   >
                     <span>Open Password Reset Page</span>

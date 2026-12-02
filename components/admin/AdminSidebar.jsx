@@ -11,10 +11,10 @@ import {
   ScrollText,
   Activity,
   Settings,
-  Shield,
   ExternalLink,
   X,
 } from "lucide-react";
+import { VotedHandIcon } from "@/components/VotedHandIcon";
 
 const ADMIN_NAV_ITEMS = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
@@ -36,7 +36,7 @@ export function AdminSidebar({ mobileOpen = false, onClose }) {
         <div className="flex items-center justify-between px-3 pt-2">
           <Link href="/admin" className="flex items-center gap-2.5 text-[#F1F0E8]">
             <div className="w-8 h-8 rounded-lg bg-[#1C211C] border border-[#454D3E] flex items-center justify-center">
-              <Shield className="w-4 h-4 text-[#A3D995]" />
+              <VotedHandIcon className="w-6.5 h-6.5" alt="" />
             </div>
             <div>
               <span className="font-semibold text-sm block leading-tight">SatyaVote AI</span>

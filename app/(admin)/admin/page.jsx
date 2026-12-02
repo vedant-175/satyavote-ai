@@ -8,8 +8,7 @@ import { AdminCharts } from "@/components/admin/AdminCharts";
 export const dynamic = "force-dynamic";
 
 export default async function AdminDashboardPage() {
-  await requireAdmin();
-  const data = await getAdminDashboardData();
+  const [, data] = await Promise.all([requireAdmin(), getAdminDashboardData()]);
   const m = data.metrics;
   const recent = data.recentActivity;
 

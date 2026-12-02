@@ -5,8 +5,10 @@ import { ReviewersClient } from "./reviewers-client";
 export const dynamic = "force-dynamic";
 
 export default async function AdminReviewersPage() {
-  await requireAdmin();
-  const initialData = await listAdminReviewers({ status: "ALL", page: 1, limit: 20 });
+  const [, initialData] = await Promise.all([
+    requireAdmin(),
+    listAdminReviewers({ status: "ALL", page: 1, limit: 20 }),
+  ]);
 
   return (
     <div className="space-y-6">

@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Shield, LogOut, Menu, X, LayoutDashboard, Settings } from "lucide-react";
+import { LogOut, Menu, X, LayoutDashboard, Settings } from "lucide-react";
+import { VotedHandIcon } from "@/components/VotedHandIcon";
 import { signOut } from "next-auth/react";
 
 export function Navbar({ user }) {
@@ -31,7 +32,7 @@ export function Navbar({ user }) {
           className="flex items-center gap-2.5 text-[#F1F0E8] hover:text-[#A3D995] transition-colors shrink-0"
         >
           <div className="w-7 h-7 rounded-md bg-[#252A24] border border-[#454D3E] flex items-center justify-center text-[#F1F0E8] shadow-xs">
-            <Shield className="w-3.5 h-3.5 text-[#A3D995]" />
+            <VotedHandIcon className="w-5.5 h-5.5" alt="" />
           </div>
           <span className="font-semibold text-sm tracking-tight text-[#F1F0E8]">
             SatyaVote AI

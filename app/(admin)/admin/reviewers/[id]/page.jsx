@@ -6,9 +6,8 @@ import { ReviewerActivity } from "@/components/admin/ReviewerActivity";
 export const dynamic = "force-dynamic";
 
 export default async function AdminReviewerDetailPage({ params }) {
-  await requireAdmin();
   const { id } = await params;
-  const detail = await getAdminReviewerDetail(id);
+  const [, detail] = await Promise.all([requireAdmin(), getAdminReviewerDetail(id)]);
 
   if (!detail) {
     notFound();

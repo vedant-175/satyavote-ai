@@ -6,9 +6,8 @@ import { SubmissionDetails } from "@/components/admin/SubmissionDetails";
 export const dynamic = "force-dynamic";
 
 export default async function AdminSubmissionDetailPage({ params }) {
-  await requireAdmin();
   const { id } = await params;
-  const detail = await getAdminSubmissionDetail(id);
+  const [, detail] = await Promise.all([requireAdmin(), getAdminSubmissionDetail(id)]);
 
   if (!detail) {
     notFound();

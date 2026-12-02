@@ -1,6 +1,7 @@
 import "./globals.css";
 import { Navbar } from "@/components/navbar";
 import { Footer } from "@/components/footer";
+import { SideIllustrations } from "@/components/SideIllustrations";
 import { auth } from "@/auth";
 import { LanguageProvider } from "@/lib/i18n/context";
 
@@ -19,8 +20,9 @@ export default async function RootLayout({ children }) {
     <html lang="en">
       <body className="min-h-screen bg-[#747D62] text-[#F1F0E8] flex flex-col font-sans selection:bg-[#454D3E] selection:text-[#F1F0E8]">
         <LanguageProvider>
+          <SideIllustrations />
           <Navbar user={session?.user} />
-          <main className="flex-1 flex flex-col">{children}</main>
+          <main className="relative z-10 flex-1 flex flex-col">{children}</main>
           <Footer />
         </LanguageProvider>
       </body>

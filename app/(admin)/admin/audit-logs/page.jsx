@@ -5,15 +5,17 @@ import { AuditLogsClient } from "./audit-logs-client";
 export const dynamic = "force-dynamic";
 
 export default async function AdminAuditLogsPage({ searchParams }) {
-  await requireAdmin();
   const sp = await searchParams;
-  const initialData = await listAdminAuditLogs({
-    event: sp?.event || "",
-    entity: sp?.entity || "",
-    actorType: sp?.actorType || "ALL",
-    page: 1,
-    limit: 25,
-  });
+  const [, initialData] = await Promise.all([
+    requireAdmin(),
+    listAdminAuditLogs({
+      event: sp?.event || "",
+      entity: sp?.entity || "",
+      actorType: sp?.actorType || "ALL",
+      page: 1,
+      limit: 25,
+    }),
+  ]);
 
   return (
     <div className="space-y-6">

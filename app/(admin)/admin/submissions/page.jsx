@@ -5,16 +5,18 @@ import { SubmissionsClient } from "./submissions-client";
 export const dynamic = "force-dynamic";
 
 export default async function AdminSubmissionsPage({ searchParams }) {
-  await requireAdmin();
   const sp = await searchParams;
   const initialStatus = sp?.status || "ALL";
   const initialType = sp?.type || "ALL";
-  const initialData = await listAdminSubmissions({
-    status: initialStatus,
-    type: initialType,
-    page: 1,
-    limit: 20,
-  });
+  const [, initialData] = await Promise.all([
+    requireAdmin(),
+    listAdminSubmissions({
+      status: initialStatus,
+      type: initialType,
+      page: 1,
+      limit: 20,
+    }),
+  ]);
 
   return (
     <div className="space-y-6">

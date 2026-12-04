@@ -9,7 +9,7 @@ import { StateChart } from "./state-chart";
 
 export function AnalyticsView({ stats }) {
   return (
-    <div className="max-w-5xl mx-auto space-y-8 text-[#F1F0E8]">
+    <div className="max-w-3xl xl:max-w-[780px] 2xl:max-w-[880px] mx-auto space-y-8 text-[#F1F0E8]">
       {/* Page Introduction */}
       <header className="text-center space-y-2.5 pb-6 border-b border-[#454D3E]">
         <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#F1F0E8]/80">

@@ -138,7 +138,7 @@ export function ClaimReviewClient({ claimId, initialClaim }) {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full space-y-6">
+    <div className="max-w-3xl xl:max-w-[780px] 2xl:max-w-[880px] mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full space-y-6">
       {/* Top Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-[#454D3E] gap-3">
         <div className="flex items-center gap-2">

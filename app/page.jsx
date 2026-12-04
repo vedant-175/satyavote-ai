@@ -34,7 +34,7 @@ export default async function HomePage() {
 
   return (
     <div className="flex-1 w-full text-[#F1F0E8] flex flex-col justify-center items-center px-4 sm:px-6 lg:px-8 py-14 sm:py-20">
-      <div className="max-w-5xl w-full mx-auto space-y-12 sm:space-y-16">
+      <div className="max-w-3xl xl:max-w-[780px] 2xl:max-w-[880px] w-full mx-auto space-y-12 sm:space-y-16">
         {/* Hero Section */}
         <section className="max-w-3xl mx-auto text-center space-y-5">
           <p className="text-[11px] font-mono uppercase tracking-[0.18em] text-[#F1F0E8]/85">

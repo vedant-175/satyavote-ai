@@ -363,7 +363,7 @@ export function SubmitClient() {
   };
 
   return (
-    <div className="max-w-[880px] mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12 w-full space-y-6 sm:space-y-8 text-[#F1F0E8]">
+    <div className="max-w-3xl xl:max-w-[780px] 2xl:max-w-[880px] mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12 w-full space-y-6 sm:space-y-8 text-[#F1F0E8]">
       {/* 1. Main Heading & Introduction Hero Section */}
       <SubmitHero />
 

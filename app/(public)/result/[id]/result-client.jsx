@@ -161,6 +161,7 @@ export function ResultClient({ id, initialData, initialError = null }) {
   };
 
   const currentStep = getStepIndex(data.status);
+  const isPublished = data.status === "PUBLISHED";
   const isEscalated = data.status === "ESCALATED";
   const isRejected = data.status === "REJECTED";
 
@@ -241,7 +242,7 @@ export function ResultClient({ id, initialData, initialError = null }) {
     null;
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full space-y-8 text-[#F1F0E8]">
+    <div className="max-w-3xl xl:max-w-[780px] 2xl:max-w-[880px] mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full space-y-8 text-[#F1F0E8]">
       {/* 1. Improved Claim Information Header */}
       <div className="space-y-4 border-b border-[#454D3E] pb-6">
         {/* Navigation Breadcrumb / Back Link */}
@@ -348,8 +349,8 @@ export function ResultClient({ id, initialData, initialError = null }) {
         {/* 5-Stage Stepper Grid */}
         <div className="grid grid-cols-1 md:grid-cols-5 gap-3 relative">
           {PIPELINE_STEPS.map((step, idx) => {
-            const isCompleted = idx < currentStep;
-            const isCurrent = idx === currentStep;
+            const isCompleted = isPublished ? idx <= currentStep : idx < currentStep;
+            const isCurrent = !isPublished && idx === currentStep;
 
             return (
               <div

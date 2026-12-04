@@ -6,7 +6,7 @@ export default function MethodologyPage() {
   const { t } = useLanguage();
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12 w-full space-y-8 text-[#F1F0E8]">
+    <div className="max-w-3xl xl:max-w-[780px] 2xl:max-w-[880px] mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12 w-full space-y-8 text-[#F1F0E8]">
       {/* Header */}
       <header className="text-center space-y-2.5 pb-6 border-b border-[#454D3E]">
         <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#F1F0E8]/80">

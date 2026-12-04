@@ -42,6 +42,7 @@ export default async function ReviewerQueuePage() {
   }
 
   return (
+    
     <ReviewerQueueClient
       initialItems={JSON.parse(JSON.stringify(result.items || []))}
       initialCounts={result.counts || { pending: 0, inReview: 0, published: 0, escalated: 0, processing: 0 }}

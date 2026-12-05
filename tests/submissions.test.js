@@ -81,6 +81,8 @@ async function runPhase1Tests() {
     assert(!emptyLink.success, "Empty URL for LINK type rejected by Zod schema");
     // TEST 4: End-to-End Database Submission & Audit Trail for All 3 Types
     console.log("\n--- 4. Database Persistence & AuditLog Tests (Link, Text, Image) ---");
+    const createdSubIds = [];
+    try {
     // A. Text Submission
     const textSub = await prisma.submission.create({
         data: {
@@ -90,6 +92,7 @@ async function runPhase1Tests() {
             status: SubmissionStatus.RECEIVED,
         },
     });
+    createdSubIds.push(textSub.id);
     assert(textSub.status === SubmissionStatus.RECEIVED, "TEXT submission created with status RECEIVED");
     const auditText = await prisma.auditLog.create({
         data: {
@@ -111,6 +114,7 @@ async function runPhase1Tests() {
             status: SubmissionStatus.RECEIVED,
         },
     });
+    createdSubIds.push(linkSub.id);
     assert(linkSub.status === SubmissionStatus.RECEIVED, "LINK submission created with status RECEIVED");
     const auditLink = await prisma.auditLog.create({
         data: {
@@ -132,6 +136,7 @@ async function runPhase1Tests() {
             status: SubmissionStatus.RECEIVED,
         },
     });
+    createdSubIds.push(imageSub.id);
     assert(imageSub.status === SubmissionStatus.RECEIVED, "IMAGE submission created with status RECEIVED");
     const auditImage = await prisma.auditLog.create({
         data: {
@@ -151,6 +156,16 @@ async function runPhase1Tests() {
     });
     assert(fetched !== null && fetched.id === textSub.id, "Fetched submission by ID matches record");
     assert(fetched?.status === SubmissionStatus.RECEIVED, "Fetched submission status is verified as RECEIVED");
+    } finally {
+        if (createdSubIds.length > 0) {
+            await prisma.auditLog.deleteMany({
+                where: { entity: "Submission", entityId: { in: createdSubIds } },
+            }).catch(() => {});
+            await prisma.submission.deleteMany({
+                where: { id: { in: createdSubIds } },
+            }).catch(() => {});
+        }
+    }
     // TEST 6: Binary Image Magic-Byte & Upload Security Validation
     console.log("\n--- 6. Binary Image Magic-Byte & Upload Security ---");
     const validPngBase64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";

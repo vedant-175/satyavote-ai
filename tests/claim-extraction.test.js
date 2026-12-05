@@ -76,6 +76,7 @@ async function runPhase2Tests() {
             status: SubmissionStatus.RECEIVED,
         },
     });
+    try {
     const pipelineOutput = await runVerificationPipeline(testSub.id);
     assert(pipelineOutput.success === true, "Pipeline completed with success = true");
     assert(pipelineOutput.claimsCount >= 1, `Extracted ${pipelineOutput.claimsCount} claims in database`);
@@ -99,6 +100,20 @@ async function runPhase2Tests() {
     });
     assert(dbClaims.length >= 1, `Verified ${dbClaims.length} Claim records saved in database`);
     assert(["UNVERIFIED", "CONTRADICTED", "SUPPORTED", "MISLEADING", "NOT_CHECKABLE"].includes(dbClaims[0].aiVerdict), `Claim has valid aiVerdict assigned (${dbClaims[0].aiVerdict})`);
+    } finally {
+        const createdClaimIds = (
+            await prisma.claim.findMany({ where: { submissionId: testSub.id }, select: { id: true } })
+        ).map((c) => c.id);
+        await prisma.auditLog.deleteMany({
+            where: {
+                OR: [
+                    { entity: "Submission", entityId: testSub.id },
+                    ...(createdClaimIds.length > 0 ? [{ entity: "Claim", entityId: { in: createdClaimIds } }] : []),
+                ],
+            },
+        }).catch(() => {});
+        await prisma.submission.delete({ where: { id: testSub.id } }).catch(() => {});
+    }
     console.log("\n==================================================");
     console.log(`SUMMARY: ${passed} Passed, ${failed} Failed`);
     console.log("==================================================");

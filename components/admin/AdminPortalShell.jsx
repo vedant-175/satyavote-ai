@@ -12,26 +12,47 @@ export function AdminPortalShell({ user, children }) {
       <AdminSidebar mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
 
       <div className="flex-1 min-w-0 flex flex-col relative overflow-x-hidden">
-        {/* Matching civic side-gutter illustrations aligned inside the admin workspace on ultra-wide screens */}
+        {/* Ultra-wide non-colliding civic gutter rails (only shown when margins exist outside sidebar + 1440px container) */}
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed inset-y-0 left-0 lg:left-64 right-0 z-0 overflow-hidden select-none hidden 2xl:block"
+          className="pointer-events-none fixed inset-y-0 left-0 lg:left-64 right-0 z-0 overflow-hidden select-none hidden min-[1880px]:block"
         >
-          <div className="absolute left-[-16px] top-20 w-36 opacity-15">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/illustrations/evm.png" alt="" className="w-full h-auto -rotate-6" />
+          <div className="absolute left-3 top-20 bottom-8 w-28 flex flex-col justify-between items-start gap-6">
+            <div className="w-full flex-1 min-h-0 flex items-start">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/illustrations/evm.png"
+                alt=""
+                className="max-h-full max-w-full w-auto h-auto object-contain -rotate-6 opacity-20"
+              />
+            </div>
+            <div className="w-full flex-1 min-h-0 flex items-end">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/illustrations/inked-finger.png"
+                alt=""
+                className="max-h-full max-w-full w-auto h-auto object-contain opacity-20"
+              />
+            </div>
           </div>
-          <div className="absolute left-[-10px] bottom-2 w-32 opacity-15">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/illustrations/inked-finger.png" alt="" className="w-full h-auto" />
-          </div>
-          <div className="absolute right-[-18px] top-16 w-40 opacity-15">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/illustrations/parliament.png" alt="" className="w-full h-auto" />
-          </div>
-          <div className="absolute right-[-12px] bottom-2 w-36 opacity-15">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/illustrations/ballot-box.png" alt="" className="w-full h-auto" />
+
+          <div className="absolute right-3 top-20 bottom-8 w-32 flex flex-col justify-between items-end gap-6">
+            <div className="w-full flex-1 min-h-0 flex items-start justify-end">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/illustrations/parliament.png"
+                alt=""
+                className="max-h-full max-w-full w-auto h-auto object-contain opacity-20"
+              />
+            </div>
+            <div className="w-full flex-1 min-h-0 flex items-end justify-end">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/illustrations/ballot-box.png"
+                alt=""
+                className="max-h-full max-w-full w-auto h-auto object-contain opacity-20"
+              />
+            </div>
           </div>
         </div>
 

@@ -240,7 +240,7 @@ export default async function ShareableClaimPage({ params }) {
   const evidenceList = claim.evidence || [];
 
   return (
-    <div className="max-w-[820px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 w-full text-[#F1F0E8]">
+    <div className="max-w-3xl xl:max-w-[780px] 2xl:max-w-[880px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 w-full text-[#F1F0E8]">
       {/* Minimal Top Breadcrumb Navigation */}
       <nav
         aria-label="Claim navigation"

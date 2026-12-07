@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Eye } from "lucide-react";
+import { Eye, Pencil } from "lucide-react";
 import { AdminStatCard } from "@/components/admin/AdminStatCard";
 import { AdminSearch } from "@/components/admin/AdminSearch";
 import { AdminFilter } from "@/components/admin/AdminFilter";
 import { AdminDataTable } from "@/components/admin/AdminDataTable";
 import { AdminPagination } from "@/components/admin/AdminPagination";
 import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
+import { UserEditDialog } from "@/components/admin/UserEditDialog";
 
 const STATUS_OPTIONS = [
   { value: "ALL", label: "All Statuses" },
@@ -16,12 +17,14 @@ const STATUS_OPTIONS = [
   { value: "SUSPENDED", label: "SUSPENDED" },
 ];
 
-export function ReviewersClient({ initialData }) {
+export function ReviewersClient({ initialData, currentAdminId }) {
   const [data, setData] = useState(initialData);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("ALL");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [banner, setBanner] = useState(null);
+  const [editTarget, setEditTarget] = useState(null);
 
   const fetchReviewers = async (overrides = {}) => {
     const nextSearch = overrides.search !== undefined ? overrides.search : search;
@@ -99,19 +102,34 @@ export function ReviewersClient({ initialData }) {
       key: "actions",
       label: "Actions",
       render: (row) => (
-        <Link
-          href={`/admin/reviewers/${row.id}`}
-          className="px-2.5 py-1 rounded bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs text-[#F1F0E8] inline-flex items-center gap-1"
-        >
-          <Eye className="w-3.5 h-3.5" />
-          <span>Details</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={`/admin/reviewers/${row.id}`}
+            className="px-2.5 py-1 rounded bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs text-[#F1F0E8] inline-flex items-center gap-1"
+          >
+            <Eye className="w-3.5 h-3.5" />
+            <span>Details</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setEditTarget({ ...row, role: "REVIEWER" })}
+            className="px-2.5 py-1 rounded bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs text-[#A3D995] inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Pencil className="w-3 h-3" />
+            <span>Edit</span>
+          </button>
+        </div>
       ),
     },
   ];
 
   return (
     <div className="space-y-6">
+      {banner && (
+        <div className="p-3 rounded-lg bg-[#1E2E1C] border border-[#375231] text-xs text-[#A3D995]">
+          {banner}
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <AdminStatCard
           label="Total Accredited Reviewers"
@@ -173,6 +191,18 @@ export function ReviewersClient({ initialData }) {
         total={data?.total || 0}
         disabled={loading}
         onPageChange={(nextPage) => fetchReviewers({ page: nextPage })}
+      />
+
+      <UserEditDialog
+        open={Boolean(editTarget)}
+        targetUser={editTarget}
+        currentAdminId={currentAdminId}
+        onClose={() => setEditTarget(null)}
+        onSuccess={async (updated) => {
+          setBanner(`Updated details for ${updated.name || updated.email} (${updated.email}).`);
+          setEditTarget(null);
+          await fetchReviewers({ page: data?.page || 1 });
+        }}
       />
     </div>
   );

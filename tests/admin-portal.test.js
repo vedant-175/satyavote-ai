@@ -12,6 +12,7 @@ import {
   getAdminUserDetail,
   changeUserRole,
   changeUserAccountStatus,
+  updateAdminUserDetails,
   listAdminRolesSummary,
   listAdminRoleHistory,
   listAdminSubmissions,
@@ -29,6 +30,7 @@ import { GET as adminDashboardRoute } from "../app/api/admin/dashboard/route";
 import { GET as adminUsersRoute } from "../app/api/admin/users/route";
 import { PATCH as adminRolePatchRoute } from "../app/api/admin/users/[id]/role/route";
 import { PATCH as adminStatusPatchRoute } from "../app/api/admin/users/[id]/status/route";
+import { PATCH as adminUserPatchRoute } from "../app/api/admin/users/[id]/route";
 import * as auditLogsRoute from "../app/api/admin/audit-logs/route";
 import { POST as adjudicateRoute } from "../app/api/reviewer/claims/[id]/adjudicate/route";
 
@@ -141,6 +143,15 @@ async function runAdminPortalTests() {
       { params: Promise.resolve({ id: citizenUser.id }) }
     );
     assert(statusPatchUnauthRes.status === 401, "PATCH /api/admin/users/[id]/status rejects unauthenticated client with 401");
+
+    const userPatchUnauthRes = await adminUserPatchRoute(
+      new NextRequest(`http://localhost:3000/api/admin/users/${citizenUser.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: "Unauthorized Edit" }),
+      }),
+      { params: Promise.resolve({ id: citizenUser.id }) }
+    );
+    assert(userPatchUnauthRes.status === 401, "PATCH /api/admin/users/[id] rejects unauthenticated client with 401");
 
     // 2. Public registration anti-escalation guard (even if client sends role: "ADMIN" or status: "ACTIVE")
     console.log("\n2. Testing Public Registration Anti-Escalation...");
@@ -390,6 +401,47 @@ async function runAdminPortalTests() {
       where: { entityId: citizenUser.id, event: { in: ["USER_SUSPENDED", "USER_REACTIVATED"] } },
     });
     assert(statusAuditLogs.length >= 2, "Suspension and reactivation both write AuditLog records");
+
+    const editCitizenRes = await updateAdminUserDetails({
+      actorUser: adminActor,
+      targetUserId: citizenUser.id,
+      name: "Updated Citizen Name",
+      email: `citizen.updated.${ts}@test.local`,
+      reason: "Corrected submitter name and email",
+    });
+    assert(
+      editCitizenRes.status === 200 &&
+        editCitizenRes.data.name === "Updated Citizen Name" &&
+        editCitizenRes.data.email === `citizen.updated.${ts}@test.local` &&
+        !("passwordHash" in editCitizenRes.data),
+      "updateAdminUserDetails edits submitter name & email without exposing passwordHash"
+    );
+
+    const editReviewerRes = await updateAdminUserDetails({
+      actorUser: adminActor,
+      targetUserId: reviewerUser.id,
+      name: "Updated Reviewer Name",
+      reason: "Corrected reviewer display name",
+    });
+    assert(
+      editReviewerRes.status === 200 && editReviewerRes.data.name === "Updated Reviewer Name",
+      "updateAdminUserDetails edits reviewer name cleanly"
+    );
+
+    const dupEmailRes = await updateAdminUserDetails({
+      actorUser: adminActor,
+      targetUserId: reviewerUser.id,
+      email: `citizen.updated.${ts}@test.local`,
+    });
+    assert(
+      dupEmailRes.status === 409 && dupEmailRes.error?.code === "EMAIL_TAKEN",
+      "updateAdminUserDetails rejects duplicate email already belonging to another user"
+    );
+
+    const detailsAuditLog = await prisma.auditLog.findFirst({
+      where: { entityId: citizenUser.id, event: "USER_DETAILS_UPDATED" },
+    });
+    assert(Boolean(detailsAuditLog), "Editing user details records USER_DETAILS_UPDATED AuditLog entry");
 
     // 6. Submissions, Reviewer Governance Boundary & Image Access
     console.log("\n6. Testing Submission Oversight, Reviewer Metrics & Adjudication Authority Boundary...");

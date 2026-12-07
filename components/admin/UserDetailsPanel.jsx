@@ -3,14 +3,16 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { User, Shield, Ban, CheckCircle2, ArrowLeft } from "lucide-react";
+import { User, Shield, Ban, CheckCircle2, ArrowLeft, Pencil } from "lucide-react";
 import { AdminStatusBadge } from "./AdminStatusBadge";
 import { AdminConfirmDialog } from "./AdminConfirmDialog";
 import { RoleChangeDialog } from "./RoleChangeDialog";
+import { UserEditDialog } from "./UserEditDialog";
 
 export function UserDetailsPanel({ initialDetail, currentAdminId }) {
   const router = useRouter();
   const [detail, setDetail] = useState(initialDetail);
+  const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [roleDialogOpen, setRoleDialogOpen] = useState(false);
   const [statusDialogOpen, setStatusDialogOpen] = useState(false);
   const [statusLoading, setStatusLoading] = useState(false);
@@ -70,33 +72,43 @@ export function UserDetailsPanel({ initialDetail, currentAdminId }) {
           <span>Back to Users</span>
         </Link>
 
-        {!isSelf && (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setRoleDialogOpen(true)}
-              className="px-3.5 py-2 rounded-lg bg-[#252A24] hover:bg-[#2D332C] border border-[#454D3E] text-xs font-semibold text-[#F1F0E8] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Shield className="w-3.5 h-3.5 text-[#F0B873]" />
-              <span>Change Role</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setStatusError(null);
-                setStatusDialogOpen(true);
-              }}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer border ${
-                user.status === "ACTIVE"
-                  ? "bg-[#331C1C] hover:bg-[#472525] border-[#5E2B2B] text-[#F08C8C]"
-                  : "bg-[#1E2E1C] hover:bg-[#294026] border-[#375231] text-[#A3D995]"
-              }`}
-            >
-              {user.status === "ACTIVE" ? <Ban className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-              <span>{user.status === "ACTIVE" ? "Suspend Account" : "Reactivate Account"}</span>
-            </button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setEditDialogOpen(true)}
+            className="px-3.5 py-2 rounded-lg bg-[#252A24] hover:bg-[#2D332C] border border-[#454D3E] text-xs font-semibold text-[#A3D995] inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+            <span>Edit Details</span>
+          </button>
+          {!isSelf && (
+            <>
+              <button
+                type="button"
+                onClick={() => setRoleDialogOpen(true)}
+                className="px-3.5 py-2 rounded-lg bg-[#252A24] hover:bg-[#2D332C] border border-[#454D3E] text-xs font-semibold text-[#F1F0E8] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Shield className="w-3.5 h-3.5 text-[#F0B873]" />
+                <span>Change Role</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusError(null);
+                  setStatusDialogOpen(true);
+                }}
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer border ${
+                  user.status === "ACTIVE"
+                    ? "bg-[#331C1C] hover:bg-[#472525] border-[#5E2B2B] text-[#F08C8C]"
+                    : "bg-[#1E2E1C] hover:bg-[#294026] border-[#375231] text-[#A3D995]"
+                }`}
+              >
+                {user.status === "ACTIVE" ? <Ban className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                <span>{user.status === "ACTIVE" ? "Suspend Account" : "Reactivate Account"}</span>
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {banner && (
@@ -255,6 +267,29 @@ export function UserDetailsPanel({ initialDetail, currentAdminId }) {
           </div>
         )}
       </section>
+
+      <UserEditDialog
+        open={editDialogOpen}
+        targetUser={user}
+        currentAdminId={currentAdminId}
+        onClose={() => setEditDialogOpen(false)}
+        onSuccess={(updated) => {
+          setDetail((prev) => ({
+            ...prev,
+            user: {
+              ...prev.user,
+              name: updated.name,
+              email: updated.email,
+              role: updated.role,
+              status: updated.status,
+              updatedAt: updated.updatedAt,
+            },
+          }));
+          setBanner(`Updated account details for ${updated.name || updated.email}.`);
+          setEditDialogOpen(false);
+          router.refresh();
+        }}
+      />
 
       <RoleChangeDialog
         open={roleDialogOpen}

@@ -1,11 +1,18 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, Pencil } from "lucide-react";
 import { AdminStatCard } from "./AdminStatCard";
 import { AdminStatusBadge } from "./AdminStatusBadge";
+import { UserEditDialog } from "./UserEditDialog";
 
-export function ReviewerActivity({ detail }) {
+export function ReviewerActivity({ detail: initialDetail, currentAdminId }) {
+  const router = useRouter();
+  const [detail, setDetail] = useState(initialDetail);
+  const [editOpen, setEditOpen] = useState(false);
+  const [banner, setBanner] = useState(null);
   const reviewer = detail?.reviewer;
   const stats = detail?.stats;
 
@@ -28,10 +35,24 @@ export function ReviewerActivity({ detail }) {
           <span>Back to Reviewers</span>
         </Link>
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setEditOpen(true)}
+            className="px-3 py-1.5 rounded-lg bg-[#252A24] hover:bg-[#2D332C] border border-[#454D3E] text-xs font-semibold text-[#A3D995] inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+            <span>Edit Details</span>
+          </button>
           <AdminStatusBadge value={reviewer.role} />
           <AdminStatusBadge value={reviewer.status} />
         </div>
       </div>
+
+      {banner && (
+        <div className="p-3 rounded-lg bg-[#1E2E1C] border border-[#375231] text-xs text-[#A3D995]">
+          {banner}
+        </div>
+      )}
 
       <section className="p-5 sm:p-6 rounded-xl bg-[#252A24] border border-[#454D3E] space-y-2">
         <h1 className="text-xl font-serif font-bold text-[#F1F0E8]">
@@ -135,6 +156,28 @@ export function ReviewerActivity({ detail }) {
           </div>
         )}
       </section>
+
+      <UserEditDialog
+        open={editOpen}
+        targetUser={reviewer}
+        currentAdminId={currentAdminId}
+        onClose={() => setEditOpen(false)}
+        onSuccess={(updated) => {
+          setDetail((prev) => ({
+            ...prev,
+            reviewer: {
+              ...prev.reviewer,
+              name: updated.name,
+              email: updated.email,
+              role: updated.role,
+              status: updated.status,
+            },
+          }));
+          setBanner(`Updated details for ${updated.name || updated.email}.`);
+          setEditOpen(false);
+          router.refresh();
+        }}
+      />
     </div>
   );
 }

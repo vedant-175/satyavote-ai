@@ -7,11 +7,16 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminReviewerDetailPage({ params }) {
   const { id } = await params;
-  const [, detail] = await Promise.all([requireAdmin(), getAdminReviewerDetail(id)]);
+  const [adminUser, detail] = await Promise.all([requireAdmin(), getAdminReviewerDetail(id)]);
 
   if (!detail) {
     notFound();
   }
 
-  return <ReviewerActivity detail={JSON.parse(JSON.stringify(detail))} />;
+  return (
+    <ReviewerActivity
+      detail={JSON.parse(JSON.stringify(detail))}
+      currentAdminId={adminUser.id}
+    />
+  );
 }

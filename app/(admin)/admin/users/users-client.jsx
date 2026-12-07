@@ -8,6 +8,7 @@ import { AdminDataTable } from "@/components/admin/AdminDataTable";
 import { AdminPagination } from "@/components/admin/AdminPagination";
 import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 import { RoleChangeDialog } from "@/components/admin/RoleChangeDialog";
+import { UserEditDialog } from "@/components/admin/UserEditDialog";
 import { AdminConfirmDialog } from "@/components/admin/AdminConfirmDialog";
 
 export function UsersClient({ initialData, currentAdminId, initialRole = "ALL" }) {
@@ -22,6 +23,7 @@ export function UsersClient({ initialData, currentAdminId, initialRole = "ALL" }
   const [error, setError] = useState(null);
   const [banner, setBanner] = useState(null);
 
+  const [editTarget, setEditTarget] = useState(null);
   const [roleTarget, setRoleTarget] = useState(null);
   const [statusTarget, setStatusTarget] = useState(null);
   const [statusLoading, setStatusLoading] = useState(false);
@@ -153,6 +155,13 @@ export function UsersClient({ initialData, currentAdminId, initialRole = "ALL" }
             >
               View
             </Link>
+            <button
+              type="button"
+              onClick={() => setEditTarget(row)}
+              className="px-2.5 py-1 rounded bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-[#A3D995] cursor-pointer"
+            >
+              Edit
+            </button>
             {!isSelf && (
               <>
                 <button
@@ -302,6 +311,18 @@ export function UsersClient({ initialData, currentAdminId, initialRole = "ALL" }
         total={data?.total || 0}
         disabled={loading}
         onPageChange={(p) => fetchUsers({ page: p })}
+      />
+
+      <UserEditDialog
+        open={Boolean(editTarget)}
+        targetUser={editTarget}
+        currentAdminId={currentAdminId}
+        onClose={() => setEditTarget(null)}
+        onSuccess={async (updated) => {
+          setBanner(`Updated details for ${updated.name || updated.email} (${updated.email}).`);
+          setEditTarget(null);
+          await fetchUsers({ page: data?.page || 1 });
+        }}
       />
 
       <RoleChangeDialog

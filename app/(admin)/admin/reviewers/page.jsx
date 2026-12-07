@@ -5,7 +5,7 @@ import { ReviewersClient } from "./reviewers-client";
 export const dynamic = "force-dynamic";
 
 export default async function AdminReviewersPage() {
-  const [, initialData] = await Promise.all([
+  const [adminUser, initialData] = await Promise.all([
     requireAdmin(),
     listAdminReviewers({ status: "ALL", page: 1, limit: 20 }),
   ]);
@@ -19,7 +19,10 @@ export default async function AdminReviewersPage() {
         </p>
       </header>
 
-      <ReviewersClient initialData={JSON.parse(JSON.stringify(initialData))} />
+      <ReviewersClient
+        initialData={JSON.parse(JSON.stringify(initialData))}
+        currentAdminId={adminUser.id}
+      />
     </div>
   );
 }

@@ -98,14 +98,14 @@ export function AdminSidebar({ mobileOpen = false, onClose }) {
 
   return (
     <>
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-[#454D3E] bg-[#1E231C] min-h-screen sticky top-0 max-h-screen py-4">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-[#454D3E] bg-[#22271F] min-h-screen sticky top-0 max-h-screen py-4">
         {renderLinks(false)}
       </aside>
 
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="fixed inset-0 bg-black/70" onClick={onClose} aria-hidden="true" />
-          <aside className="relative z-10 w-68 max-w-[85vw] bg-[#1E231C] border-r border-[#454D3E] py-4 h-full overflow-y-auto">
+          <aside className="relative z-10 w-68 max-w-[85vw] bg-[#22271F] border-r border-[#454D3E] py-4 h-full overflow-y-auto">
             {renderLinks(true)}
           </aside>
         </div>

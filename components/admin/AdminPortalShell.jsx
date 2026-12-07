@@ -8,7 +8,7 @@ export function AdminPortalShell({ user, children }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <div className="min-h-screen w-full bg-[#1C211C] text-[#F1F0E8] flex">
+    <div className="min-h-screen w-full bg-[#747D62] text-[#F1F0E8] flex">
       <AdminSidebar mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
 
       <div className="flex-1 min-w-0 flex flex-col relative overflow-x-hidden">
@@ -23,7 +23,7 @@ export function AdminPortalShell({ user, children }) {
               <img
                 src="/illustrations/evm.png"
                 alt=""
-                className="max-h-full max-w-full w-auto h-auto object-contain -rotate-6 opacity-20"
+                className="max-h-full max-w-full w-auto h-auto object-contain -rotate-6 opacity-55"
               />
             </div>
             <div className="w-full flex-1 min-h-0 flex items-end">
@@ -31,7 +31,7 @@ export function AdminPortalShell({ user, children }) {
               <img
                 src="/illustrations/inked-finger.png"
                 alt=""
-                className="max-h-full max-w-full w-auto h-auto object-contain opacity-20"
+                className="max-h-full max-w-full w-auto h-auto object-contain opacity-55"
               />
             </div>
           </div>
@@ -42,7 +42,7 @@ export function AdminPortalShell({ user, children }) {
               <img
                 src="/illustrations/parliament.png"
                 alt=""
-                className="max-h-full max-w-full w-auto h-auto object-contain opacity-20"
+                className="max-h-full max-w-full w-auto h-auto object-contain opacity-55"
               />
             </div>
             <div className="w-full flex-1 min-h-0 flex items-end justify-end">
@@ -50,7 +50,7 @@ export function AdminPortalShell({ user, children }) {
               <img
                 src="/illustrations/ballot-box.png"
                 alt=""
-                className="max-h-full max-w-full w-auto h-auto object-contain opacity-20"
+                className="max-h-full max-w-full w-auto h-auto object-contain opacity-55"
               />
             </div>
           </div>

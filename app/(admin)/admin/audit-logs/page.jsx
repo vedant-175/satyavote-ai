@@ -21,7 +21,7 @@ export default async function AdminAuditLogsPage({ searchParams }) {
     <div className="space-y-6">
       <header className="border-b border-[#454D3E] pb-4 space-y-1">
         <h1 className="text-2xl font-serif font-bold text-[#F1F0E8]">Immutable Audit Logs</h1>
-        <p className="text-xs sm:text-sm text-[#B9BBAF]">
+        <p className="text-xs sm:text-sm text-[#F1F0E8]/90">
           Read-only chronological trail of administrative actions, authentication security events, role changes, and pipeline lifecycle records.
         </p>
       </header>

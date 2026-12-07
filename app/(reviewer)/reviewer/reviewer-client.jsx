@@ -478,6 +478,17 @@ export function ReviewerQueueClient({
 
       {/* Claim Queue List */}
       <section aria-label="Claims awaiting review">
+        {counts.processing > 0 && status === "AI_SUGGESTED" && filteredItems.length > 0 && (
+          <div className="mb-4 p-3.5 rounded-lg bg-[#252A24] border border-[#454D3E] flex items-center justify-between gap-3 text-xs text-[#F1F0E8]">
+            <div className="flex items-center gap-2.5">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#F0B873] shrink-0" />
+              <span>
+                <strong>{counts.processing}</strong> submission(s) currently running in the AI verification pipeline — extracted claims will appear here automatically.
+              </span>
+            </div>
+          </div>
+        )}
+
         {error && (
           <div className="mb-4 p-4 rounded-lg bg-[#331C1C] border border-[#5E2B2B] text-xs text-[#F08C8C]">
             {error}

@@ -18,7 +18,7 @@ export function SubmissionDetails({ submission }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/admin/submissions"
-          className="inline-flex items-center gap-1.5 text-xs text-[#B9BBAF] hover:text-[#F1F0E8]"
+          className="inline-flex items-center gap-1.5 text-xs text-[#F1F0E8]/90 hover:text-[#F1F0E8] font-medium"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Back to Submissions</span>

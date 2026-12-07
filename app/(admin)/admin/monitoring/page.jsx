@@ -17,7 +17,7 @@ export default async function AdminMonitoringPage() {
         <h1 className="text-2xl font-serif font-bold text-[#F1F0E8]">
           AI Pipeline & Integration Monitoring
         </h1>
-        <p className="text-xs sm:text-sm text-[#B9BBAF]">
+        <p className="text-xs sm:text-sm text-[#F1F0E8]/90">
           Track queued, running, failed, and dead-letter verification jobs, stage traces, evidence retrieval failures, and safe administrative retries.
         </p>
       </header>

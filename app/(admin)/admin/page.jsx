@@ -16,13 +16,13 @@ export default async function AdminDashboardPage() {
     <div className="space-y-8">
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[#454D3E] pb-5">
         <div className="space-y-1">
-          <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#A3D995]">
+          <p className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#F1F0E8]/80">
             Platform Operations &amp; Oversight
           </p>
           <h1 className="text-2xl sm:text-3xl font-serif font-bold text-[#F1F0E8]">
             Admin Dashboard
           </h1>
-          <p className="text-xs sm:text-sm text-[#B9BBAF]">
+          <p className="text-xs sm:text-sm text-[#F1F0E8]/90">
             Live database metrics excluding demo records. Human reviewers retain sole claim adjudication authority.
           </p>
         </div>

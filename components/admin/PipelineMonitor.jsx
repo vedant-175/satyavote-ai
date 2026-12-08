@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import Link from "next/link";
 import { RotateCw, Eye, X } from "lucide-react";
 import { AdminStatCard } from "./AdminStatCard";
@@ -9,82 +9,106 @@ import { AdminStatusBadge } from "./AdminStatusBadge";
 import { AdminFilter } from "./AdminFilter";
 import { AdminPagination } from "./AdminPagination";
 import { AdminConfirmDialog } from "./AdminConfirmDialog";
+import { useTimedLoading, useKeyedTimedLoading } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton } from "@/components/ui/LoadingIndicator";
 
 export function PipelineMonitor({ initialOverview, initialJobs }) {
   const [overview, setOverview] = useState(initialOverview);
   const [jobsData, setJobsData] = useState(initialJobs);
   const [statusFilter, setStatusFilter] = useState("ALL");
-  const [loading, setLoading] = useState(false);
+  const jobsLoader = useTimedLoading({ allowSupersede: true });
+  const inspectLoader = useKeyedTimedLoading();
+  const retryLoader = useTimedLoading();
+  const reqSeqRef = useRef(0);
   const [error, setError] = useState(null);
 
   const [selectedJob, setSelectedJob] = useState(null);
   const [retryTarget, setRetryTarget] = useState(null);
-  const [retryLoading, setRetryLoading] = useState(false);
   const [retryError, setRetryError] = useState(null);
   const [banner, setBanner] = useState(null);
 
   const counts = overview?.counts || {};
 
   const loadJobs = async (nextStatus = statusFilter, nextPage = 1) => {
-    setLoading(true);
+    const seq = ++reqSeqRef.current;
     setError(null);
     try {
-      const params = new URLSearchParams({
-        status: nextStatus,
-        page: String(nextPage),
-        limit: "20",
+      const outcome = await jobsLoader.run(async () => {
+        const params = new URLSearchParams({
+          status: nextStatus,
+          page: String(nextPage),
+          limit: "20",
+        });
+        const [jobsRes, ovRes] = await Promise.all([
+          fetch(`/api/admin/monitoring/jobs?${params.toString()}`),
+          fetch("/api/admin/monitoring"),
+        ]);
+        if (!jobsRes.ok) throw new Error("Failed to fetch pipeline jobs.");
+        const jobsJson = await jobsRes.json();
+        const ovJson = ovRes.ok ? await ovRes.json() : null;
+        return { jobsJson, ovJson };
       });
-      const [jobsRes, ovRes] = await Promise.all([
-        fetch(`/api/admin/monitoring/jobs?${params.toString()}`),
-        fetch("/api/admin/monitoring"),
-      ]);
-      if (!jobsRes.ok) throw new Error("Failed to fetch pipeline jobs.");
-      const jobsJson = await jobsRes.json();
-      setJobsData(jobsJson.data);
-      if (ovRes.ok) {
-        const ovJson = await ovRes.json();
-        setOverview(ovJson.data);
+      if (!outcome || seq !== reqSeqRef.current) return;
+      setJobsData(outcome.jobsJson.data);
+      if (outcome.ovJson) {
+        setOverview(outcome.ovJson.data);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load monitoring data.");
-    } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) {
+        setError(err instanceof Error ? err.message : "Failed to load monitoring data.");
+      }
     }
   };
 
   const inspectJob = async (jobId) => {
+    if (inspectLoader.isPending(jobId)) return;
+    setError(null);
     try {
-      const res = await fetch(`/api/admin/monitoring/jobs/${jobId}`);
-      if (!res.ok) return;
-      const json = await res.json();
-      setSelectedJob(json.data);
+      const outcome = await inspectLoader.run(jobId, async () => {
+        const res = await fetch(`/api/admin/monitoring/jobs/${jobId}`);
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { error: json?.error?.message || "Unable to load job details." };
+        }
+        return { data: json.data };
+      });
+      if (!outcome) return;
+      if (outcome.error) {
+        setError(outcome.error);
+        return;
+      }
+      setSelectedJob(outcome.data);
     } catch {
-      // Ignore transient preview error
+      setError("Network error while loading job details.");
     }
   };
 
   const handleConfirmRetry = async () => {
-    if (!retryTarget) return;
-    setRetryLoading(true);
+    if (!retryTarget || retryLoader.isPending) return;
     setRetryError(null);
     try {
-      const res = await fetch(`/api/admin/monitoring/jobs/${retryTarget.id}/retry`, {
-        method: "POST",
+      const outcome = await retryLoader.run(async () => {
+        const res = await fetch(`/api/admin/monitoring/jobs/${retryTarget.id}/retry`, {
+          method: "POST",
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { error: json?.error?.message || "Unable to retry job." };
+        }
+        return { ok: true };
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setRetryError(json?.error?.message || "Unable to retry job.");
-        setRetryLoading(false);
+
+      if (!outcome) return;
+      if (outcome.error) {
+        setRetryError(outcome.error);
         return;
       }
 
       setBanner(`Job #${retryTarget.id.slice(0, 10)} re-queued cleanly and audited.`);
       setRetryTarget(null);
-      setRetryLoading(false);
       await loadJobs(statusFilter, jobsData?.page || 1);
     } catch {
       setRetryError("Network error while retrying job.");
-      setRetryLoading(false);
     }
   };
 
@@ -141,14 +165,19 @@ export function PipelineMonitor({ initialOverview, initialJobs }) {
       label: "Actions",
       render: (row) => (
         <div className="flex items-center gap-2">
-          <button
+          <LoadingButton
             type="button"
+            phase={inspectLoader.getPhase(row.id)}
+            loadingText="Loading..."
+            stillProcessingText="Still loading..."
+            spinnerClassName="w-3 h-3 text-[#A3D995]"
+            contentClassName="inline-flex items-center justify-center gap-1"
             onClick={() => inspectJob(row.id)}
-            className="px-2.5 py-1 rounded bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs text-[#F1F0E8] inline-flex items-center gap-1 cursor-pointer"
+            className="px-2.5 py-1 rounded bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs text-[#F1F0E8] inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           >
             <Eye className="w-3 h-3 text-[#A3D995]" />
             <span>Details</span>
-          </button>
+          </LoadingButton>
           {["FAILED", "DEAD_LETTER"].includes(row.status) && (
             <button
               type="button"
@@ -208,20 +237,26 @@ export function PipelineMonitor({ initialOverview, initialJobs }) {
               { value: "DEAD_LETTER", label: "DEAD_LETTER" },
             ]}
           />
-          <button
+          <LoadingButton
             type="button"
+            phase={jobsLoader.phase}
+            loadingText="Refreshing..."
+            stillProcessingText="Still refreshing..."
+            spinnerClassName="w-3.5 h-3.5 text-[#A3D995]"
+            contentClassName="inline-flex items-center justify-center gap-1.5"
             onClick={() => loadJobs(statusFilter, jobsData?.page || 1)}
-            className="px-3 py-1.5 rounded-lg bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs text-[#F1F0E8] inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-1.5 rounded-lg bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs text-[#F1F0E8] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           >
             <RotateCw className="w-3.5 h-3.5 text-[#A3D995]" />
             <span>Refresh Queue</span>
-          </button>
+          </LoadingButton>
         </div>
 
         <AdminDataTable
           columns={columns}
           rows={jobsData?.jobs || []}
-          loading={loading}
+          loading={jobsLoader.isPending}
+          loadingPhase={jobsLoader.phase}
           error={error}
           emptyMessage="No pipeline jobs match the selected filter."
           onRetry={() => loadJobs(statusFilter, jobsData?.page || 1)}
@@ -231,7 +266,7 @@ export function PipelineMonitor({ initialOverview, initialJobs }) {
           page={jobsData?.page || 1}
           totalPages={jobsData?.totalPages || 1}
           total={jobsData?.total || 0}
-          disabled={loading}
+          disabled={jobsLoader.isPending}
           onPageChange={(p) => loadJobs(statusFilter, p)}
         />
       </div>
@@ -355,7 +390,10 @@ export function PipelineMonitor({ initialOverview, initialJobs }) {
         title="Retry Pipeline Job"
         description={`Re-queue failed job #${retryTarget?.id?.slice(0, 10)} for submission #${retryTarget?.submissionId?.slice(0, 10)}? This action will be recorded in AuditLog.`}
         confirmLabel="Queue Job Retry"
-        loading={retryLoading}
+        loadingText="Retrying..."
+        stillProcessingText="Still retrying..."
+        loading={retryLoader.isPending}
+        loadingPhase={retryLoader.phase}
         error={retryError}
         onConfirm={handleConfirmRetry}
         onClose={() => setRetryTarget(null)}

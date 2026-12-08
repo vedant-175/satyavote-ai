@@ -1,24 +1,32 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { AlertTriangle, Loader2, X } from "lucide-react";
+import { AlertTriangle, X } from "lucide-react";
+import { useTimedPhase } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton } from "@/components/ui/LoadingIndicator";
 
 export function AdminConfirmDialog({
   open,
   title,
   description,
   confirmLabel = "Confirm",
+  loadingText = "Updating...",
+  stillProcessingText = "Still processing...",
   danger = false,
   requireReason = false,
   reasonLabel = "Administrative Reason",
   reasonPlaceholder = "Document reason for the audit log (min 3 characters)...",
   loading = false,
+  loadingPhase: externalPhase,
   error = null,
   onConfirm,
   onClose,
 }) {
   const [reason, setReason] = useState("");
   const [localError, setLocalError] = useState(null);
+  const fallbackPhase = useTimedPhase(Boolean(loading && !externalPhase));
+  const phase = externalPhase ?? fallbackPhase;
+  const isBusy = loading || phase !== "idle";
 
   useEffect(() => {
     if (open) {
@@ -65,9 +73,9 @@ export function AdminConfirmDialog({
           <button
             type="button"
             onClick={onClose}
-            disabled={loading}
+            disabled={isBusy}
             aria-label="Close dialog"
-            className="text-[#B9BBAF] hover:text-[#F1F0E8] cursor-pointer"
+            className="text-[#B9BBAF] hover:text-[#F1F0E8] cursor-pointer disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>
@@ -108,23 +116,27 @@ export function AdminConfirmDialog({
             <button
               type="button"
               onClick={onClose}
-              disabled={loading}
-              className="px-3.5 py-2 rounded-lg bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs font-medium text-[#F1F0E8] cursor-pointer"
+              disabled={isBusy}
+              className="px-3.5 py-2 rounded-lg bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs font-medium text-[#F1F0E8] cursor-pointer disabled:opacity-50"
             >
               Cancel
             </button>
-            <button
+            <LoadingButton
               type="submit"
-              disabled={loading}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+              phase={phase === "idle" && isBusy ? "animating" : phase}
+              loadingText={loadingText}
+              stillProcessingText={stillProcessingText}
+              spinnerClassName="w-3.5 h-3.5"
+              contentClassName="inline-flex items-center justify-center gap-1.5"
+              disabled={isBusy}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                 danger
                   ? "bg-[#993B3B] hover:bg-[#B24747] text-white"
                   : "bg-[#788766] hover:bg-[#899776] text-[#F1F0E8]"
               }`}
             >
-              {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               <span>{confirmLabel}</span>
-            </button>
+            </LoadingButton>
           </div>
         </form>
       </div>

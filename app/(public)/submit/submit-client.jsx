@@ -8,7 +8,6 @@ import {
   FileText,
   Image as ImageIcon,
   Send,
-  Loader2,
   AlertCircle,
   UploadCloud,
   X,
@@ -21,6 +20,8 @@ import {
   CopyCheck,
 } from "lucide-react";
 import { CommunitySupportButton } from "@/components/claims/CommunitySupportButton";
+import { useTimedLoading, useKeyedTimedLoading } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton, InlineLoadingStatus } from "@/components/ui/LoadingIndicator";
 
 const PRESET_CLAIMS = [
   {
@@ -76,9 +77,12 @@ export function SubmitClient() {
   const fileInputRef = useRef(null);
 
   // Duplicate Discovery & Form State
-  const [loading, setLoading] = useState(false);
-  const [checkingDuplicates, setCheckingDuplicates] = useState(false);
-  const [linkingClaimId, setLinkingClaimId] = useState(null);
+  const submitLoader = useTimedLoading();
+  const duplicateCheckLoader = useTimedLoading();
+  const imageReadLoader = useTimedLoading({ minDurationMs: 250 });
+  const linkLoader = useKeyedTimedLoading();
+  const isAnySubmissionBusy =
+    submitLoader.isPending || duplicateCheckLoader.isPending || linkLoader.isAnyPending;
   const [duplicateResult, setDuplicateResult] = useState(null);
   const [linkedConfirmation, setLinkedConfirmation] = useState(null);
   const [errorMessage, setErrorMessage] = useState(null);
@@ -109,7 +113,7 @@ export function SubmitClient() {
     }
   };
 
-  const validateAndProcessImage = (file) => {
+  const validateAndProcessImage = async (file) => {
     setErrorMessage(null);
     const validTypes = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
     const maxSize = 5 * 1024 * 1024; // 5 MB
@@ -130,12 +134,23 @@ export function SubmitClient() {
       return;
     }
 
-    setImageFile(file);
-    const reader = new FileReader();
-    reader.onload = () => {
-      setImagePreview(reader.result);
-    };
-    reader.readAsDataURL(file);
+    try {
+      const previewDataUrl = await imageReadLoader.run(
+        () =>
+          new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(new Error("Unable to read image file."));
+            reader.readAsDataURL(file);
+          })
+      );
+      if (previewDataUrl) {
+        setImageFile(file);
+        setImagePreview(previewDataUrl);
+      }
+    } catch {
+      setErrorMessage("Unable to preview the selected image file. Please try another file.");
+    }
   };
 
   const removeImage = () => {
@@ -197,65 +212,68 @@ export function SubmitClient() {
   };
 
   const submitToPipeline = async () => {
-    setLoading(true);
+    if (submitLoader.isPending) return;
     setErrorMessage(null);
 
     try {
-      const finalRawText = buildCombinedRawText();
-      let res;
+      const outcome = await submitLoader.run(async () => {
+        const finalRawText = buildCombinedRawText();
+        let res;
 
-      if (activeTab === "IMAGE") {
-        const formData = new FormData();
-        formData.append("type", "IMAGE");
-        formData.append("language", "en");
-        if (finalRawText) formData.append("rawText", finalRawText);
-        if (imageFile) formData.append("file", imageFile);
+        if (activeTab === "IMAGE") {
+          const formData = new FormData();
+          formData.append("type", "IMAGE");
+          formData.append("language", "en");
+          if (finalRawText) formData.append("rawText", finalRawText);
+          if (imageFile) formData.append("file", imageFile);
 
-        res = await fetch("/api/submissions", {
-          method: "POST",
-          body: formData,
-        });
-      } else {
-        const payload = {
-          type: activeTab,
-          url: activeTab === "LINK" ? url.trim() : null,
-          rawText: finalRawText,
-          imageUrl: null,
-          language: "en",
-        };
+          res = await fetch("/api/submissions", {
+            method: "POST",
+            body: formData,
+          });
+        } else {
+          const payload = {
+            type: activeTab,
+            url: activeTab === "LINK" ? url.trim() : null,
+            rawText: finalRawText,
+            imageUrl: null,
+            language: "en",
+          };
 
-        res = await fetch("/api/submissions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-      }
+          res = await fetch("/api/submissions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+        }
 
-      const data = await res.json().catch(() => ({}));
+        const data = await res.json().catch(() => ({}));
+        return { ok: res.ok, status: res.status, data };
+      });
 
-      if (!res.ok) {
-        if (res.status === 401) {
+      if (!outcome) return;
+      if (!outcome.ok) {
+        if (outcome.status === 401) {
           router.push("/login?callbackUrl=/submit");
           return;
         }
-        setErrorMessage(data?.error?.message || "Submission failed. Please check your inputs.");
-        setLoading(false);
+        setErrorMessage(
+          outcome.data?.error?.message || "Submission failed. Please check your inputs."
+        );
         return;
       }
 
-      const submissionId = data?.data?.submissionId;
+      const submissionId = outcome.data?.data?.submissionId;
       setDuplicateResult(null);
       setSubmittedData({ id: submissionId });
-      setLoading(false);
     } catch {
       setErrorMessage("Network error: failed to submit. Please check your connection.");
-      setLoading(false);
     }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (loading || checkingDuplicates || linkingClaimId) return;
+    if (isAnySubmissionBusy || imageReadLoader.isPending) return;
     setErrorMessage(null);
 
     if (!validateSubmissionInputs()) return;
@@ -265,49 +283,56 @@ export function SubmitClient() {
 
     // Run semantic & proposition-level duplicate pre-check when claim text or context is provided
     if (textToInspect && textToInspect.length >= 5) {
-      setCheckingDuplicates(true);
       try {
-        const checkRes = await fetch("/api/claims/check-duplicates", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            type: activeTab,
-            text: textToInspect,
-            url: activeTab === "LINK" ? url.trim() : null,
-          }),
+        const checkOutcome = await duplicateCheckLoader.run(async () => {
+          const checkRes = await fetch("/api/claims/check-duplicates", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              type: activeTab,
+              text: textToInspect,
+              url: activeTab === "LINK" ? url.trim() : null,
+            }),
+          });
+
+          const checkJson = await checkRes.json().catch(() => ({}));
+          return { ok: checkRes.ok, status: checkRes.status, checkJson };
         });
 
-        const checkJson = await checkRes.json().catch(() => ({}));
-        if (checkRes.status === 401) {
-          router.push("/login?callbackUrl=/submit");
-          return;
-        }
+        if (checkOutcome) {
+          if (checkOutcome.status === 401) {
+            router.push("/login?callbackUrl=/submit");
+            return;
+          }
 
-        if (!checkRes.ok) {
-          setErrorMessage(checkJson?.error?.message || "Submission failed pre-check validation.");
-          setCheckingDuplicates(false);
-          return;
-        }
+          if (!checkOutcome.ok) {
+            setErrorMessage(
+              checkOutcome.checkJson?.error?.message || "Submission failed pre-check validation."
+            );
+            return;
+          }
 
-        const dupData = checkJson?.data;
-        if (dupData && dupData.isElectionRelated === false) {
-          setErrorMessage(
-            dupData.scopeReason ||
-              "Only election-related claims in English can be verified on SatyaVote AI."
-          );
-          setCheckingDuplicates(false);
-          return;
-        }
+          const dupData = checkOutcome.checkJson?.data;
+          if (dupData && dupData.isElectionRelated === false) {
+            setErrorMessage(
+              dupData.scopeReason ||
+                "Only election-related claims in English can be verified on SatyaVote AI."
+            );
+            return;
+          }
 
-        if (dupData && dupData.matchOutcome !== "NONE" && Array.isArray(dupData.matches) && dupData.matches.length > 0) {
-          setDuplicateResult(dupData);
-          setCheckingDuplicates(false);
-          return;
+          if (
+            dupData &&
+            dupData.matchOutcome !== "NONE" &&
+            Array.isArray(dupData.matches) &&
+            dupData.matches.length > 0
+          ) {
+            setDuplicateResult(dupData);
+            return;
+          }
         }
       } catch {
         // Non-blocking fallback to backend validation if pre-check fails cleanly
-      } finally {
-        setCheckingDuplicates(false);
       }
     }
 
@@ -315,50 +340,53 @@ export function SubmitClient() {
   };
 
   const handleLinkToExistingClaim = async (match) => {
-    if (!match?.claimId || linkingClaimId) return;
+    if (!match?.claimId || linkLoader.isPending(match.claimId) || isAnySubmissionBusy) return;
     setErrorMessage(null);
-    setLinkingClaimId(match.claimId);
 
     try {
-      const res = await fetch("/api/submissions/link-duplicate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: activeTab,
-          rawText: buildCombinedRawText(),
-          url: activeTab === "LINK" ? url.trim() : null,
-          language: "en",
-          canonicalClaimId: match.claimId,
-          similarityScore: typeof match.similarityScore === "number" ? match.similarityScore : 0.85,
-          matchType: match.matchType === "HIGH_CONFIDENCE" ? "HIGH_CONFIDENCE" : "POSSIBLE",
-          matchReason: match.matchExplanation || "Selected matching canonical claim during submission.",
-          alsoSupport: true,
-        }),
+      const outcome = await linkLoader.run(match.claimId, async () => {
+        const res = await fetch("/api/submissions/link-duplicate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: activeTab,
+            rawText: buildCombinedRawText(),
+            url: activeTab === "LINK" ? url.trim() : null,
+            language: "en",
+            canonicalClaimId: match.claimId,
+            similarityScore: typeof match.similarityScore === "number" ? match.similarityScore : 0.85,
+            matchType: match.matchType === "HIGH_CONFIDENCE" ? "HIGH_CONFIDENCE" : "POSSIBLE",
+            matchReason: match.matchExplanation || "Selected matching canonical claim during submission.",
+            alsoSupport: true,
+          }),
+        });
+
+        const json = await res.json().catch(() => ({}));
+        return { ok: res.ok, status: res.status, json };
       });
 
-      const json = await res.json().catch(() => ({}));
-      if (res.status === 401) {
+      if (!outcome) return;
+      if (outcome.status === 401) {
         router.push("/login?callbackUrl=/submit");
         return;
       }
 
-      if (!res.ok) {
-        setErrorMessage(json?.error?.message || "Failed to link submission to existing claim.");
-        setLinkingClaimId(null);
+      if (!outcome.ok) {
+        setErrorMessage(
+          outcome.json?.error?.message || "Failed to link submission to existing claim."
+        );
         return;
       }
 
       setDuplicateResult(null);
       setLinkedConfirmation({
-        submissionId: json.data.submissionId,
-        canonicalClaim: json.data.canonicalClaim,
-        supportCount: json.data.supportCount ?? match.supportCount,
-        userSupported: Boolean(json.data.userSupported),
+        submissionId: outcome.json.data.submissionId,
+        canonicalClaim: outcome.json.data.canonicalClaim,
+        supportCount: outcome.json.data.supportCount ?? match.supportCount,
+        userSupported: Boolean(outcome.json.data.userSupported),
       });
-      setLinkingClaimId(null);
     } catch {
       setErrorMessage("Network error while linking submission to existing claim.");
-      setLinkingClaimId(null);
     }
   };
 
@@ -481,12 +509,13 @@ export function SubmitClient() {
             <div className="grid grid-cols-3 gap-2 p-1.5 rounded-xl bg-[#1C211C] border border-[#454D3E]">
               <button
                 type="button"
+                disabled={isAnySubmissionBusy}
                 onClick={() => {
                   setActiveTab("LINK");
                   setErrorMessage(null);
                   setDuplicateResult(null);
                 }}
-                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                   activeTab === "LINK"
                     ? "bg-[#788766] text-[#F1F0E8] shadow-xs"
                     : "text-[#B9BBAF] hover:text-[#F1F0E8] hover:bg-[#252A24]"
@@ -498,12 +527,13 @@ export function SubmitClient() {
 
               <button
                 type="button"
+                disabled={isAnySubmissionBusy}
                 onClick={() => {
                   setActiveTab("TEXT");
                   setErrorMessage(null);
                   setDuplicateResult(null);
                 }}
-                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                   activeTab === "TEXT"
                     ? "bg-[#788766] text-[#F1F0E8] shadow-xs"
                     : "text-[#B9BBAF] hover:text-[#F1F0E8] hover:bg-[#252A24]"
@@ -515,12 +545,13 @@ export function SubmitClient() {
 
               <button
                 type="button"
+                disabled={isAnySubmissionBusy}
                 onClick={() => {
                   setActiveTab("IMAGE");
                   setErrorMessage(null);
                   setDuplicateResult(null);
                 }}
-                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                   activeTab === "IMAGE"
                     ? "bg-[#788766] text-[#F1F0E8] shadow-xs"
                     : "text-[#B9BBAF] hover:text-[#F1F0E8] hover:bg-[#252A24]"
@@ -685,6 +716,15 @@ export function SubmitClient() {
                       <div className="text-xs text-[#B9BBAF] mt-1">
                         Supports JPG, JPEG, PNG, or WEBP (up to 5 MB)
                       </div>
+                      {imageReadLoader.isPending && (
+                        <div className="pt-3 flex justify-center">
+                          <InlineLoadingStatus
+                            phase={imageReadLoader.phase}
+                            loadingText="Reading image..."
+                            stillProcessingText="Still reading image..."
+                          />
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="rounded-xl border border-[#454D3E] bg-[#1C211C] p-4 space-y-3">
@@ -856,24 +896,20 @@ export function SubmitClient() {
                           </Link>
                         </div>
 
-                        <button
+                        <LoadingButton
                           type="button"
+                          phase={linkLoader.getPhase(match.claimId)}
+                          loadingText="Linking..."
+                          stillProcessingText="Still linking..."
+                          spinnerClassName="w-3.5 h-3.5"
+                          contentClassName="inline-flex items-center justify-center gap-1.5"
                           onClick={() => handleLinkToExistingClaim(match)}
-                          disabled={linkingClaimId === match.claimId}
-                          className="px-3.5 py-2 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                          disabled={isAnySubmissionBusy}
+                          className="px-3.5 py-2 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                          {linkingClaimId === match.claimId ? (
-                            <>
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              <span>Linking...</span>
-                            </>
-                          ) : (
-                            <>
-                              <GitMerge className="w-3.5 h-3.5" />
-                              <span>Use Existing Claim &amp; +1 Support</span>
-                            </>
-                          )}
-                        </button>
+                          <GitMerge className="w-3.5 h-3.5" />
+                          <span>Use Existing Claim &amp; +1 Support</span>
+                        </LoadingButton>
                       </div>
                     </div>
                   ))}
@@ -883,42 +919,54 @@ export function SubmitClient() {
                   <span className="text-xs text-[#B9BBAF]">
                     None of these express the exact claim, numbers, dates, or election context?
                   </span>
-                  <button
+                  <LoadingButton
                     type="button"
+                    phase={submitLoader.phase}
+                    loadingText={activeTab === "IMAGE" ? "Uploading..." : "Submitting..."}
+                    stillProcessingText="Still processing..."
+                    spinnerClassName="w-3.5 h-3.5"
+                    contentClassName="inline-flex items-center justify-center gap-1.5"
                     onClick={() => submitToPipeline()}
-                    disabled={loading}
-                    className="px-4 py-2 rounded-lg bg-[#252A24] hover:bg-[#2E352D] border border-[#454D3E] text-[#F1F0E8] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                    disabled={isAnySubmissionBusy}
+                    className="px-4 py-2 rounded-lg bg-[#252A24] hover:bg-[#2E352D] border border-[#454D3E] text-[#F1F0E8] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <span>Continue With Separate Submission</span>
                     <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
+                  </LoadingButton>
                 </div>
               </div>
             )}
 
             {/* 6. Submit Action */}
-            <button
+            <LoadingButton
               type="submit"
-              disabled={loading || checkingDuplicates || Boolean(linkingClaimId)}
-              className="w-full py-3.5 px-6 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm sm:text-base font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm disabled:opacity-50"
+              phase={
+                duplicateCheckLoader.isPending
+                  ? duplicateCheckLoader.phase
+                  : submitLoader.phase
+              }
+              loadingText={
+                duplicateCheckLoader.isPending
+                  ? "Checking claims..."
+                  : activeTab === "IMAGE"
+                  ? "Uploading..."
+                  : "Submitting..."
+              }
+              stillProcessingText={
+                duplicateCheckLoader.isPending
+                  ? "Still checking..."
+                  : activeTab === "IMAGE"
+                  ? "Still uploading..."
+                  : "Still processing..."
+              }
+              spinnerClassName="w-4 h-4"
+              contentClassName="inline-flex items-center justify-center gap-2"
+              disabled={isAnySubmissionBusy || imageReadLoader.isPending}
+              className="w-full py-3.5 px-6 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm sm:text-base font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {checkingDuplicates ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Checking Scope &amp; Existing Claims...</span>
-                </>
-              ) : loading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Submitting Claim...</span>
-                </>
-              ) : (
-                <>
-                  <Send className="w-4 h-4" />
-                  <span>Submit for Election Verification</span>
-                </>
-              )}
-            </button>
+              <Send className="w-4 h-4" />
+              <span>Submit for Election Verification</span>
+            </LoadingButton>
           </form>
         </div>
       )}

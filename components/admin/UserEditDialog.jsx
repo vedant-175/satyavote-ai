@@ -1,8 +1,10 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { UserCog, Loader2, X } from "lucide-react";
+import { UserCog, X } from "lucide-react";
 import { AdminStatusBadge } from "./AdminStatusBadge";
+import { useTimedLoading } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton } from "@/components/ui/LoadingIndicator";
 
 const ROLE_OPTIONS = [
   { value: "SUBMITTER", label: "SUBMITTER — Citizen claim submission & dashboard" },
@@ -27,7 +29,7 @@ export function UserEditDialog({
   const [role, setRole] = useState(targetUser?.role || "SUBMITTER");
   const [status, setStatus] = useState(targetUser?.status || "ACTIVE");
   const [reason, setReason] = useState("");
-  const [loading, setLoading] = useState(false);
+  const submitLoader = useTimedLoading();
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -52,7 +54,7 @@ export function UserEditDialog({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (loading) return;
+    if (submitLoader.isPending) return;
 
     if (trimmedName.length < 2) {
       setError("Display name must be at least 2 characters.");
@@ -79,35 +81,39 @@ export function UserEditDialog({
       return;
     }
 
-    setLoading(true);
     setError(null);
 
     try {
-      const payload = {
-        name: trimmedName,
-        email: normalizedEmail,
-        ...(isSelf ? {} : { role, status }),
-        ...(reason.trim() ? { reason: reason.trim() } : {}),
-      };
+      const outcome = await submitLoader.run(async () => {
+        const payload = {
+          name: trimmedName,
+          email: normalizedEmail,
+          ...(isSelf ? {} : { role, status }),
+          ...(reason.trim() ? { reason: reason.trim() } : {}),
+        };
 
-      const res = await fetch(`/api/admin/users/${targetUser.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        const res = await fetch(`/api/admin/users/${targetUser.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { error: json?.error?.message || "Failed to update user details." };
+        }
+        return { data: json.data };
       });
 
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(json?.error?.message || "Failed to update user details.");
-        setLoading(false);
+      if (!outcome) return;
+      if (outcome.error) {
+        setError(outcome.error);
         return;
       }
 
-      setLoading(false);
-      onSuccess(json.data);
+      await onSuccess(outcome.data);
     } catch {
       setError("Network error while updating user details.");
-      setLoading(false);
     }
   };
 
@@ -134,9 +140,9 @@ export function UserEditDialog({
           <button
             type="button"
             onClick={onClose}
-            disabled={loading}
+            disabled={submitLoader.isPending}
             aria-label="Close dialog"
-            className="text-[#B9BBAF] hover:text-[#F1F0E8] cursor-pointer"
+            className="text-[#B9BBAF] hover:text-[#F1F0E8] cursor-pointer disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>
@@ -253,19 +259,22 @@ export function UserEditDialog({
             <button
               type="button"
               onClick={onClose}
-              disabled={loading}
-              className="px-4 py-2 rounded-lg bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs text-[#F1F0E8] cursor-pointer"
+              disabled={submitLoader.isPending}
+              className="px-4 py-2 rounded-lg bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs text-[#F1F0E8] cursor-pointer disabled:opacity-50"
             >
               Cancel
             </button>
-            <button
+            <LoadingButton
               type="submit"
-              disabled={loading}
-              className="px-4 py-2 rounded-lg bg-[#788766] hover:bg-[#899776] text-xs font-semibold text-[#F1F0E8] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              phase={submitLoader.phase}
+              loadingText="Saving..."
+              stillProcessingText="Still saving..."
+              spinnerClassName="w-3.5 h-3.5"
+              contentClassName="inline-flex items-center justify-center gap-1.5"
+              className="px-4 py-2 rounded-lg bg-[#788766] hover:bg-[#899776] text-xs font-semibold text-[#F1F0E8] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               <span>Save Changes</span>
-            </button>
+            </LoadingButton>
           </div>
         </form>
       </div>

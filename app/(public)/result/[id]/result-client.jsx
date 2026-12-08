@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import {
   Clock,
@@ -27,6 +27,8 @@ import {
   GitMerge,
 } from "lucide-react";
 import { CommunitySupportButton } from "@/components/claims/CommunitySupportButton";
+import { useTimedLoading, useTimedPhase } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton } from "@/components/ui/LoadingIndicator";
 
 const PIPELINE_STEPS = [
   {
@@ -65,47 +67,48 @@ export function ResultClient({ id, initialData, initialError = null }) {
   const [data, setData] = useState(initialData);
   const [error, setError] = useState(initialError);
   const [lastUpdated, setLastUpdated] = useState(() => new Date());
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  const refreshLoader = useTimedLoading();
+  const runRefreshRef = refreshLoader.run;
+  const isPipelineActive = data?.status === "RECEIVED" || data?.status === "PROCESSING";
+  const pipelineAnimPhase = useTimedPhase(isPipelineActive);
   const [copiedId, setCopiedId] = useState(false);
 
-  const fetchStatus = useCallback(
-    async (manual = false) => {
-      if (manual) setIsRefreshing(true);
-      try {
-        const res = await fetch(`/api/submissions/${id}`);
-        if (!res.ok) {
-          if (res.status === 404) {
-            setError("Submission not found. Please verify the ID.");
-          } else {
-            setError("Failed to retrieve submission details.");
-          }
-          return;
+  const pollStatus = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/submissions/${id}`);
+      if (!res.ok) {
+        if (res.status === 404) {
+          setError("Submission not found. Please verify the ID.");
+        } else {
+          setError("Failed to retrieve submission details.");
         }
-        const json = await res.json();
-        setData(json.data);
-        setLastUpdated(new Date());
-        setError(null);
-      } catch {
-        setError("Network error while polling status.");
-      } finally {
-        if (manual) setIsRefreshing(false);
+        return;
       }
-    },
-    [id]
-  );
+      const json = await res.json();
+      setData(json.data);
+      setLastUpdated(new Date());
+      setError(null);
+    } catch {
+      setError("Network error while polling status.");
+    }
+  }, [id]);
+
+  const handleManualRefresh = () => {
+    runRefreshRef(pollStatus);
+  };
 
   // Poll every 800ms ONLY while status is pending/processing (no duplicate initial fetch)
   useEffect(() => {
-    if (data?.status !== "RECEIVED" && data?.status !== "PROCESSING") {
+    if (!isPipelineActive) {
       return;
     }
 
     const interval = setInterval(() => {
-      fetchStatus(false);
+      pollStatus();
     }, 800);
 
     return () => clearInterval(interval);
-  }, [fetchStatus, data?.status]);
+  }, [pollStatus, isPipelineActive]);
 
   const copyIdToClipboard = () => {
     if (!id) return;
@@ -192,8 +195,16 @@ export function ResultClient({ id, initialData, initialError = null }) {
       case "PROCESSING":
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-[#332515] text-[#E5A963] border border-[#57432B] shadow-xs">
-            <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#E5A963]" />
-            <span>PROCESSING INGESTION</span>
+            <RefreshCw
+              className={`w-3.5 h-3.5 text-[#E5A963] ${
+                pipelineAnimPhase === "animating" ? "animate-spin" : ""
+              }`}
+            />
+            <span>
+              {pipelineAnimPhase === "still_processing"
+                ? "STILL PROCESSING..."
+                : "PROCESSING INGESTION"}
+            </span>
           </span>
         );
       case "ESCALATED":
@@ -304,14 +315,19 @@ export function ResultClient({ id, initialData, initialError = null }) {
 
           {/* Action Buttons */}
           <div className="flex items-center gap-2.5 shrink-0 self-start md:self-end">
-            <button
-              onClick={() => fetchStatus(true)}
-              disabled={isRefreshing}
-              className="h-9 px-3.5 rounded-lg bg-[#252A24] hover:bg-[#1C211C] border border-[#454D3E] text-xs font-semibold text-[#F1F0E8] inline-flex items-center gap-1.5 transition-colors duration-200 cursor-pointer disabled:opacity-60"
+            <LoadingButton
+              type="button"
+              phase={refreshLoader.phase}
+              loadingText="Refreshing..."
+              stillProcessingText="Still refreshing..."
+              spinnerClassName="w-3.5 h-3.5 text-[#86BF78]"
+              contentClassName="inline-flex items-center justify-center gap-1.5"
+              onClick={handleManualRefresh}
+              className="h-9 px-3.5 rounded-lg bg-[#252A24] hover:bg-[#1C211C] border border-[#454D3E] text-xs font-semibold text-[#F1F0E8] inline-flex items-center gap-1.5 transition-colors duration-200 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin text-[#86BF78]" : "text-[#B9BBAF]"}`} />
-              <span>{isRefreshing ? "Refreshing..." : "Refresh"}</span>
-            </button>
+              <RefreshCw className="w-3.5 h-3.5 text-[#B9BBAF]" />
+              <span>Refresh</span>
+            </LoadingButton>
             <Link
               href="/submit"
               className="h-9 px-4 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors duration-200"

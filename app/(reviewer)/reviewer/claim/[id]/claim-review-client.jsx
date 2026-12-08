@@ -18,6 +18,8 @@ import {
   AlertTriangle,
   History,
 } from "lucide-react";
+import { useTimedLoading } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton } from "@/components/ui/LoadingIndicator";
 
 export function ClaimReviewClient({ claimId, initialClaim }) {
   const router = useRouter();
@@ -30,8 +32,9 @@ export function ClaimReviewClient({ claimId, initialClaim }) {
     initialClaim?.finalVerdict || initialClaim?.aiVerdict || "MISLEADING"
   );
   const [note, setNote] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const adjudicateLoader = useTimedLoading();
   const [actionSuccess, setActionSuccess] = useState(null);
+  const [actionError, setActionError] = useState(null);
 
   const fetchClaim = useCallback(async () => {
     try {
@@ -52,45 +55,56 @@ export function ClaimReviewClient({ claimId, initialClaim }) {
   }, [claimId]);
 
   const handleAdjudicate = async () => {
-    if (submitting) return;
+    if (adjudicateLoader.isPending) return;
+    setActionError(null);
+    setActionSuccess(null);
+
     if (activeAction === "OVERRIDE") {
       if (!note || note.trim().length < 5) {
-        alert("Please provide a justification note (at least 5 characters) for overriding the AI verdict.");
+        setActionError(
+          "Please provide a justification note (at least 5 characters) for overriding the AI verdict."
+        );
         return;
       }
     } else if (activeAction === "ESCALATE") {
       if (!note || note.trim().length < 3) {
-        alert("Please provide an escalation note (at least 3 characters) for senior review.");
+        setActionError(
+          "Please provide an escalation note (at least 3 characters) for senior review."
+        );
         return;
       }
     }
 
-    setSubmitting(true);
-    setActionSuccess(null);
-
     try {
-      const res = await fetch(`/api/reviewer/claims/${claimId}/adjudicate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: activeAction,
-          newVerdict: activeAction === "OVERRIDE" ? overrideVerdict : undefined,
-          note: note.trim() || undefined,
-        }),
+      const outcome = await adjudicateLoader.run(async () => {
+        const res = await fetch(`/api/reviewer/claims/${claimId}/adjudicate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: activeAction,
+            newVerdict: activeAction === "OVERRIDE" ? overrideVerdict : undefined,
+            note: note.trim() || undefined,
+          }),
+        });
+
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { error: json?.error?.message || "Failed to submit adjudication." };
+        }
+
+        await fetchClaim();
+        return { ok: true };
       });
 
-      if (!res.ok) {
-        const errJson = await res.json();
-        alert(errJson.error?.message || "Failed to submit adjudication.");
+      if (!outcome) return;
+      if (outcome.error) {
+        setActionError(outcome.error);
         return;
       }
 
       setActionSuccess(`Claim successfully ${activeAction.toLowerCase()}d and audit log entry created.`);
-      await fetchClaim();
     } catch {
-      alert("Network error submitting review.");
-    } finally {
-      setSubmitting(false);
+      setActionError("Network error submitting review.");
     }
   };
 
@@ -173,8 +187,31 @@ export function ClaimReviewClient({ claimId, initialClaim }) {
         </div>
       </div>
 
+      {actionError && (
+        <div
+          role="alert"
+          className="p-4 rounded-xl bg-[#331C1C] border border-[#5E2B2B] text-[#F08C8C] text-xs flex items-center justify-between shadow-2xs"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-[#F08C8C] shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="text-[#F08C8C] hover:text-[#F1F0E8] font-bold ml-4 cursor-pointer"
+          >
+            &times;
+          </button>
+        </div>
+      )}
+
       {actionSuccess && (
-        <div className="p-4 rounded-xl bg-[#1E2E1C] border border-[#384E34] text-[#86BF78] text-xs flex items-center justify-between shadow-2xs">
+        <div
+          role="status"
+          aria-live="polite"
+          className="p-4 rounded-xl bg-[#1E2E1C] border border-[#384E34] text-[#86BF78] text-xs flex items-center justify-between shadow-2xs"
+        >
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-[#86BF78] shrink-0" />
             <span>{actionSuccess}</span>
@@ -526,14 +563,19 @@ export function ClaimReviewClient({ claimId, initialClaim }) {
                   />
                 </div>
 
-                <button
+                <LoadingButton
+                  type="button"
+                  phase={adjudicateLoader.phase}
+                  loadingText="Publishing..."
+                  stillProcessingText="Still publishing..."
+                  spinnerClassName="w-4 h-4"
+                  contentClassName="inline-flex items-center justify-center gap-2"
                   onClick={handleAdjudicate}
-                  disabled={submitting}
-                  className="w-full py-2.5 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-xs font-bold transition-colors flex items-center justify-center gap-2 shadow-2xs cursor-pointer disabled:opacity-50"
+                  className="w-full py-2.5 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-xs font-bold transition-colors flex items-center justify-center gap-2 shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Check className="w-4 h-4" />
-                  <span>{submitting ? "Publishing..." : "Approve & Publish Claim"}</span>
-                </button>
+                  <span>Approve &amp; Publish Claim</span>
+                </LoadingButton>
               </div>
             )}
 
@@ -585,14 +627,19 @@ export function ClaimReviewClient({ claimId, initialClaim }) {
                   </span>
                 </div>
 
-                <button
+                <LoadingButton
+                  type="button"
+                  phase={adjudicateLoader.phase}
+                  loadingText="Saving..."
+                  stillProcessingText="Still saving..."
+                  spinnerClassName="w-4 h-4"
+                  contentClassName="inline-flex items-center justify-center gap-2"
                   onClick={handleAdjudicate}
-                  disabled={submitting}
-                  className="w-full py-2.5 rounded-lg bg-[#57432B] hover:bg-[#6E5536] text-[#E5A963] border border-[#E5A963]/30 text-xs font-bold transition-colors flex items-center justify-center gap-2 shadow-2xs cursor-pointer disabled:opacity-50"
+                  className="w-full py-2.5 rounded-lg bg-[#57432B] hover:bg-[#6E5536] text-[#E5A963] border border-[#E5A963]/30 text-xs font-bold transition-colors flex items-center justify-center gap-2 shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <ShieldAlert className="w-4 h-4" />
-                  <span>{submitting ? "Recording Override..." : "Save Override & Publish"}</span>
-                </button>
+                  <span>Save Override &amp; Publish</span>
+                </LoadingButton>
               </div>
             )}
 
@@ -621,14 +668,19 @@ export function ClaimReviewClient({ claimId, initialClaim }) {
                   />
                 </div>
 
-                <button
+                <LoadingButton
+                  type="button"
+                  phase={adjudicateLoader.phase}
+                  loadingText="Escalating..."
+                  stillProcessingText="Still escalating..."
+                  spinnerClassName="w-4 h-4"
+                  contentClassName="inline-flex items-center justify-center gap-2"
                   onClick={handleAdjudicate}
-                  disabled={submitting}
-                  className="w-full py-2.5 rounded-lg bg-[#2E352D] hover:bg-[#454D3E] text-[#F1F0E8] border border-[#454D3E] text-xs font-bold transition-colors flex items-center justify-center gap-2 shadow-2xs cursor-pointer disabled:opacity-50"
+                  className="w-full py-2.5 rounded-lg bg-[#2E352D] hover:bg-[#454D3E] text-[#F1F0E8] border border-[#454D3E] text-xs font-bold transition-colors flex items-center justify-center gap-2 shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <AlertOctagon className="w-4 h-4" />
-                  <span>{submitting ? "Escalating..." : "Escalate Submission"}</span>
-                </button>
+                  <span>Escalate Submission</span>
+                </LoadingButton>
               </div>
             )}
           </div>

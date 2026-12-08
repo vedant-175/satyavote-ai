@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import Link from "next/link";
 import { Eye } from "lucide-react";
 import { AdminSearch } from "@/components/admin/AdminSearch";
@@ -8,6 +8,8 @@ import { AdminFilter } from "@/components/admin/AdminFilter";
 import { AdminDataTable } from "@/components/admin/AdminDataTable";
 import { AdminPagination } from "@/components/admin/AdminPagination";
 import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
+import { useTimedLoading } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton } from "@/components/ui/LoadingIndicator";
 
 const STATUS_OPTIONS = [
   { value: "ALL", label: "All Statuses" },
@@ -34,36 +36,41 @@ export function SubmissionsClient({ initialData, initialStatus = "ALL", initialT
   const [status, setStatus] = useState(initialStatus);
   const [type, setType] = useState(initialType);
   const [topic, setTopic] = useState("");
-  const [loading, setLoading] = useState(false);
+  const tableLoader = useTimedLoading({ allowSupersede: true });
+  const reqSeqRef = useRef(0);
   const [error, setError] = useState(null);
 
   const fetchSubmissions = async (overrides = {}) => {
+    const seq = ++reqSeqRef.current;
     const nextSearch = overrides.search !== undefined ? overrides.search : search;
     const nextStatus = overrides.status !== undefined ? overrides.status : status;
     const nextType = overrides.type !== undefined ? overrides.type : type;
     const nextTopic = overrides.topic !== undefined ? overrides.topic : topic;
     const nextPage = overrides.page !== undefined ? overrides.page : 1;
 
-    setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({
-        status: nextStatus,
-        type: nextType,
-        page: String(nextPage),
-        limit: "20",
-      });
-      if (nextSearch.trim()) params.set("search", nextSearch.trim());
-      if (nextTopic.trim()) params.set("topic", nextTopic.trim());
+      const outcome = await tableLoader.run(async () => {
+        const params = new URLSearchParams({
+          status: nextStatus,
+          type: nextType,
+          page: String(nextPage),
+          limit: "20",
+        });
+        if (nextSearch.trim()) params.set("search", nextSearch.trim());
+        if (nextTopic.trim()) params.set("topic", nextTopic.trim());
 
-      const res = await fetch(`/api/admin/submissions?${params.toString()}`);
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.error || "Failed to fetch submissions.");
-      setData(json.data);
+        const res = await fetch(`/api/admin/submissions?${params.toString()}`);
+        const json = await res.json();
+        if (!res.ok) throw new Error(json?.error || "Failed to fetch submissions.");
+        return json;
+      });
+      if (!outcome || seq !== reqSeqRef.current) return;
+      setData(outcome.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to fetch submissions.");
-    } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) {
+        setError(err instanceof Error ? err.message : "Failed to fetch submissions.");
+      }
     }
   };
 
@@ -206,19 +213,25 @@ export function SubmissionsClient({ initialData, initialStatus = "ALL", initialT
           }}
         />
 
-        <button
+        <LoadingButton
           type="button"
+          phase={tableLoader.phase}
+          loadingText="Applying..."
+          stillProcessingText="Still loading..."
+          spinnerClassName="w-3.5 h-3.5"
+          contentClassName="inline-flex items-center justify-center gap-1.5"
           onClick={() => fetchSubmissions({ page: 1 })}
-          className="px-3.5 py-2 rounded-lg bg-[#788766] hover:bg-[#899A75] text-xs font-medium text-[#151814] cursor-pointer transition-colors"
+          className="px-3.5 py-2 rounded-lg bg-[#788766] hover:bg-[#899A75] text-xs font-medium text-[#151814] cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          Apply
-        </button>
+          <span>Apply</span>
+        </LoadingButton>
       </div>
 
       <AdminDataTable
         columns={columns}
         rows={data?.submissions || []}
-        loading={loading}
+        loading={tableLoader.isPending}
+        loadingPhase={tableLoader.phase}
         error={error}
         emptyMessage="No submissions match the current filters."
         onRetry={() => fetchSubmissions({ page: data?.page || 1 })}
@@ -228,7 +241,7 @@ export function SubmissionsClient({ initialData, initialStatus = "ALL", initialT
         page={data?.page || 1}
         totalPages={data?.totalPages || 1}
         total={data?.total || 0}
-        disabled={loading}
+        disabled={tableLoader.isPending}
         onPageChange={(nextPage) => fetchSubmissions({ page: nextPage })}
       />
     </div>

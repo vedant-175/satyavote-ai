@@ -4,39 +4,44 @@ import { useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Plus, ArrowRight, RefreshCw } from "lucide-react";
+import { useTimedLoading } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton, InlineLoadingStatus } from "@/components/ui/LoadingIndicator";
 
 export function DashboardClient({ initialData }) {
   const router = useRouter();
   const [data, setData] = useState(initialData);
-  const [refreshing, setRefreshing] = useState(false);
+  const refreshLoader = useTimedLoading();
+  const runRefresh = refreshLoader.run;
   const [error, setError] = useState(null);
   const [statusFilter, setStatusFilter] = useState("ALL");
 
   const fetchSubmissions = useCallback(async () => {
-    if (refreshing) return;
-    setRefreshing(true);
     try {
-      const res = await fetch("/api/submitter/submissions");
-      if (!res.ok) {
-        if (res.status === 401) {
+      const outcome = await runRefresh(async () => {
+        const res = await fetch("/api/submitter/submissions");
+        const json = await res.json().catch(() => ({}));
+        return { ok: res.ok, status: res.status, json };
+      });
+
+      if (!outcome) return;
+      if (!outcome.ok) {
+        if (outcome.status === 401) {
           router.replace("/login");
           return;
         }
-        if (res.status === 403) {
+        if (outcome.status === 403) {
           router.replace("/reviewer");
           return;
         }
-        throw new Error("Failed to load submissions.");
+        throw new Error(outcome.json?.error?.message || "Failed to load submissions.");
       }
-      const json = await res.json();
-      setData(json.data);
+
+      setData(outcome.json.data);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error refreshing dashboard.");
-    } finally {
-      setRefreshing(false);
     }
-  }, [refreshing, router]);
+  }, [runRefresh, router]);
 
   const metrics = data?.metrics || { total: 0, pending: 0, published: 0, rejected: 0 };
   const submissions = useMemo(() => data?.submissions || [], [data]);
@@ -86,16 +91,20 @@ export function DashboardClient({ initialData }) {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            <button
+            <LoadingButton
               type="button"
+              phase={refreshLoader.phase}
+              loadingText="Refreshing..."
+              stillProcessingText="Still refreshing..."
+              spinnerClassName="w-3.5 h-3.5 text-[#A3D995]"
+              contentClassName="inline-flex items-center justify-center gap-1.5"
               onClick={fetchSubmissions}
-              disabled={refreshing}
-              className="px-3 py-2 rounded-lg bg-[#252A24] hover:bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-200 cursor-pointer disabled:opacity-50"
+              className="px-3 py-2 rounded-lg bg-[#252A24] hover:bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               title="Refresh submissions"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin text-[#A3D995]" : "text-[#B9BBAF]"}`} />
+              <RefreshCw className="w-3.5 h-3.5 text-[#B9BBAF]" />
               <span>Refresh</span>
-            </button>
+            </LoadingButton>
             <Link
               href="/submit"
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#252A24] hover:bg-[#1C211C] text-[#F1F0E8] border border-[#454D3E] text-xs sm:text-sm font-semibold transition-all duration-200 shadow-xs hover:-translate-y-0.5"
@@ -194,6 +203,11 @@ export function DashboardClient({ initialData }) {
               <span className="text-xs text-[#B9BBAF] font-mono">
                 ({filteredSubmissions.length})
               </span>
+              <InlineLoadingStatus
+                phase={refreshLoader.phase}
+                loadingText="Refreshing..."
+                stillProcessingText="Still refreshing..."
+              />
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 text-xs">

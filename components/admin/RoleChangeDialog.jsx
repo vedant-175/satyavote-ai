@@ -1,8 +1,10 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { ShieldAlert, Loader2, X } from "lucide-react";
+import { ShieldAlert, X } from "lucide-react";
 import { AdminStatusBadge } from "./AdminStatusBadge";
+import { useTimedLoading } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton } from "@/components/ui/LoadingIndicator";
 
 const AVAILABLE_ROLES = [
   { value: "SUBMITTER", label: "SUBMITTER — Citizen claim submission & dashboard" },
@@ -19,7 +21,7 @@ export function RoleChangeDialog({
 }) {
   const [newRole, setNewRole] = useState(targetUser?.role || "SUBMITTER");
   const [reason, setReason] = useState("");
-  const [loading, setLoading] = useState(false);
+  const submitLoader = useTimedLoading();
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -36,7 +38,7 @@ export function RoleChangeDialog({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (loading || isSelf) return;
+    if (submitLoader.isPending || isSelf) return;
 
     if (newRole === targetUser.role) {
       setError("Please select a different role.");
@@ -48,28 +50,32 @@ export function RoleChangeDialog({
       return;
     }
 
-    setLoading(true);
     setError(null);
 
     try {
-      const res = await fetch(`/api/admin/users/${targetUser.id}/role`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role: newRole, reason: reason.trim() }),
+      const outcome = await submitLoader.run(async () => {
+        const res = await fetch(`/api/admin/users/${targetUser.id}/role`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: newRole, reason: reason.trim() }),
+        });
+
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { error: json?.error?.message || "Failed to update role." };
+        }
+        return { data: json.data };
       });
 
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(json?.error?.message || "Failed to update role.");
-        setLoading(false);
+      if (!outcome) return;
+      if (outcome.error) {
+        setError(outcome.error);
         return;
       }
 
-      setLoading(false);
-      onSuccess(json.data);
+      await onSuccess(outcome.data);
     } catch {
       setError("Network error while updating role.");
-      setLoading(false);
     }
   };
 
@@ -96,9 +102,9 @@ export function RoleChangeDialog({
           <button
             type="button"
             onClick={onClose}
-            disabled={loading}
+            disabled={submitLoader.isPending}
             aria-label="Close dialog"
-            className="text-[#B9BBAF] hover:text-[#F1F0E8] cursor-pointer"
+            className="text-[#B9BBAF] hover:text-[#F1F0E8] cursor-pointer disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>
@@ -164,19 +170,22 @@ export function RoleChangeDialog({
               <button
                 type="button"
                 onClick={onClose}
-                disabled={loading}
-                className="px-3.5 py-2 rounded-lg bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs font-medium text-[#F1F0E8] cursor-pointer"
+                disabled={submitLoader.isPending}
+                className="px-3.5 py-2 rounded-lg bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs font-medium text-[#F1F0E8] cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
-              <button
+              <LoadingButton
                 type="submit"
-                disabled={loading}
-                className="px-4 py-2 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                phase={submitLoader.phase}
+                loadingText="Updating..."
+                stillProcessingText="Still updating..."
+                spinnerClassName="w-3.5 h-3.5"
+                contentClassName="inline-flex items-center justify-center gap-1.5"
+                className="px-4 py-2 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Confirm Role Change</span>
-              </button>
+              </LoadingButton>
             </div>
           </form>
         )}

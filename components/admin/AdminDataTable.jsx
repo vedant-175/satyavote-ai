@@ -1,16 +1,23 @@
 "use client";
 
-import { Loader2, AlertCircle } from "lucide-react";
+import { AlertCircle } from "lucide-react";
+import { useTimedPhase } from "@/lib/hooks/use-timed-loading";
+import { InlineLoadingStatus } from "@/components/ui/LoadingIndicator";
 
 export function AdminDataTable({
   columns = [],
   rows = [],
   rowKey = (row) => row.id,
   loading = false,
+  loadingPhase: externalPhase,
   error = null,
   emptyMessage = "No matching records found.",
   onRetry,
 }) {
+  const fallbackPhase = useTimedPhase(Boolean(loading && !externalPhase));
+  const phase = externalPhase ?? fallbackPhase;
+  const isBusy = loading || phase !== "idle";
+  const animating = phase === "animating";
   if (error) {
     return (
       <div className="p-6 rounded-xl bg-[#331C1C]/70 border border-[#5E2B2B] text-center space-y-3">
@@ -42,16 +49,32 @@ export function AdminDataTable({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#454D3E]/70 text-xs sm:text-sm">
-            {loading ? (
-              <tr>
-                <td colSpan={columns.length} className="py-10 text-center text-[#B9BBAF]">
-                  <span className="inline-flex items-center gap-2">
-                    <Loader2 className="w-4 h-4 animate-spin text-[#A3D995]" />
-                    <span>Loading records...</span>
-                  </span>
-                </td>
-              </tr>
+          <tbody className="divide-y divide-[#454D3E]/70 text-xs sm:text-sm" aria-busy={isBusy}>
+            {isBusy ? (
+              <>
+                <tr>
+                  <td colSpan={columns.length} className="py-4 px-4 bg-[#1C211C]/50">
+                    <InlineLoadingStatus
+                      phase={phase === "idle" ? "animating" : phase}
+                      loadingText="Loading records..."
+                      stillProcessingText="Still loading records..."
+                    />
+                  </td>
+                </tr>
+                {Array.from({ length: 4 }).map((_, rIdx) => (
+                  <tr key={`skeleton-${rIdx}`}>
+                    {columns.map((col) => (
+                      <td key={col.key} className="py-3.5 px-4">
+                        <div
+                          className={`h-4 rounded bg-[#1C211C] ${
+                            animating ? "animate-pulse" : ""
+                          }`}
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </>
             ) : rows.length === 0 ? (
               <tr>
                 <td colSpan={columns.length} className="py-10 text-center text-xs text-[#B9BBAF]">

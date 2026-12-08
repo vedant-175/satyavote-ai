@@ -4,7 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Loader2, Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
+import { useTimedLoading } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton } from "@/components/ui/LoadingIndicator";
 
 function getRoleDestination(role) {
   if (role === "ADMIN") return "/admin";
@@ -40,58 +42,71 @@ export function LoginClient() {
   // Status states
   const [error, setError] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [loadingDemo, setLoadingDemo] = useState(false);
+  const loginLoader = useTimedLoading();
+  const demoLoader = useTimedLoading();
+  const registerLoader = useTimedLoading();
+  const isAnyAuthPending =
+    loginLoader.isPending || demoLoader.isPending || registerLoader.isPending;
 
   // Handle Login submission
   const handleLogin = async (e, customEmail, customPassword, targetRole) => {
     if (e) e.preventDefault();
-    if (loading) return;
+    if (isAnyAuthPending) return;
     setError(null);
     setSuccessMessage(null);
-    setLoading(true);
 
+    const isDemo = Boolean(customEmail && customPassword);
+    const activeLoader = isDemo ? demoLoader : loginLoader;
     const loginEmail = customEmail ?? email;
     const loginPassword = customPassword ?? password;
 
     try {
-      const res = await signIn("credentials", {
-        redirect: false,
-        email: loginEmail,
-        password: loginPassword,
-        callbackUrl,
-      });
+      const outcome = await activeLoader.run(async () => {
+        const res = await signIn("credentials", {
+          redirect: false,
+          email: loginEmail,
+          password: loginPassword,
+          callbackUrl,
+        });
 
-      if (!res?.error) {
+        if (res?.error) {
+          return { error: "Invalid email or password. Please verify credentials." };
+        }
+
+        let destination = "/dashboard";
         if (callbackUrl && callbackUrl !== "/" && callbackUrl !== "/login") {
-          router.push(callbackUrl);
+          destination = callbackUrl;
         } else if (targetRole) {
-          router.push(getRoleDestination(targetRole));
+          destination = getRoleDestination(targetRole);
         } else {
           try {
             const sessRes = await fetch("/api/auth/session");
             const sess = await sessRes.json();
-            router.push(getRoleDestination(sess?.user?.role));
+            destination = getRoleDestination(sess?.user?.role);
           } catch {
-            router.push("/dashboard");
+            destination = "/dashboard";
           }
         }
+        return { ok: true, destination };
+      });
+
+      if (!outcome) return;
+      if (outcome.error) {
+        setError(outcome.error);
+      } else if (outcome.ok) {
+        setSuccessMessage("Signed in! Redirecting...");
+        router.push(outcome.destination);
         router.refresh();
-      } else {
-        setError("Invalid email or password. Please verify credentials.");
       }
     } catch {
       setError("An unexpected authentication error occurred.");
-    } finally {
-      setLoading(false);
-      setLoadingDemo(false);
     }
   };
 
   // Handle Submitter Registration
   const handleRegister = async (e) => {
     e.preventDefault();
-    if (loading) return;
+    if (isAnyAuthPending) return;
     setError(null);
     setSuccessMessage(null);
 
@@ -118,61 +133,65 @@ export function LoginClient() {
       return;
     }
 
-    setLoading(true);
-
     try {
-      const res = await fetch("/api/auth/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: trimmedName,
-          email: normalizedEmail,
-          password,
-          confirmPassword,
-        }),
-      });
+      const outcome = await registerLoader.run(async () => {
+        const res = await fetch("/api/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: trimmedName,
+            email: normalizedEmail,
+            password,
+            confirmPassword,
+          }),
+        });
 
-      const data = await res.json().catch(() => ({}));
+        const data = await res.json().catch(() => ({}));
 
-      if (!res.ok) {
-        const errorMessage =
-          typeof data?.error === "string"
-            ? data.error
-            : data?.error?.message || data?.message || "Registration failed. Please verify your details.";
-        setError(errorMessage);
-        setLoading(false);
-      } else {
-        setSuccessMessage("Account created successfully! Signing you in...");
-        // Directly invoke signIn without artificial delay
+        if (!res.ok) {
+          const errorMessage =
+            typeof data?.error === "string"
+              ? data.error
+              : data?.error?.message || data?.message || "Registration failed. Please verify your details.";
+          return { error: errorMessage };
+        }
+
         const signInRes = await signIn("credentials", {
           redirect: false,
           email: normalizedEmail,
           password,
           callbackUrl,
         });
+
         if (!signInRes?.error) {
           const dest =
             callbackUrl && callbackUrl !== "/" && callbackUrl !== "/login"
               ? callbackUrl
               : getRoleDestination("SUBMITTER");
-          router.push(dest);
-          router.refresh();
-        } else {
-          setError("Account created, but automatic sign-in failed. Please sign in manually.");
-          setSubmitterMode("SIGNIN");
+          return { ok: true, destination: dest };
         }
-        setLoading(false);
+        return { autoSignInFailed: true };
+      });
+
+      if (!outcome) return;
+      if (outcome.error) {
+        setError(outcome.error);
+      } else if (outcome.ok) {
+        setSuccessMessage("Account created successfully! Redirecting...");
+        router.push(outcome.destination);
+        router.refresh();
+      } else if (outcome.autoSignInFailed) {
+        setError("Account created, but automatic sign-in failed. Please sign in manually.");
+        setSubmitterMode("SIGNIN");
       }
     } catch {
       setError("Network error during registration. Please try again.");
-      setLoading(false);
     }
   };
 
   // Immediate 1-Click Demo Login (no artificial delay)
   const handleDemoLogin = (demoEmail, demoPassword, role) => {
-    if (loadingDemo || loading) return;
-    setLoadingDemo(true);
+    if (isAnyAuthPending) return;
     handleLogin(undefined, demoEmail, demoPassword, role);
   };
 
@@ -196,12 +215,13 @@ export function LoginClient() {
         <div className="flex rounded-lg bg-[#22271F] p-1 border border-[#454D3E]">
           <button
             type="button"
+            disabled={isAnyAuthPending}
             onClick={() => {
               setSelectedRole("SUBMITTER");
               setError(null);
               setSuccessMessage(null);
             }}
-            className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+            className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
               selectedRole === "SUBMITTER"
                 ? "bg-[#252A24] text-[#F1F0E8] border border-[#454D3E] shadow-sm"
                 : "text-[#B9BBAF] hover:text-[#F1F0E8]"
@@ -211,12 +231,13 @@ export function LoginClient() {
           </button>
           <button
             type="button"
+            disabled={isAnyAuthPending}
             onClick={() => {
               setSelectedRole("REVIEWER");
               setError(null);
               setSuccessMessage(null);
             }}
-            className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+            className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
               selectedRole === "REVIEWER"
                 ? "bg-[#252A24] text-[#F1F0E8] border border-[#454D3E] shadow-sm"
                 : "text-[#B9BBAF] hover:text-[#F1F0E8]"
@@ -226,12 +247,13 @@ export function LoginClient() {
           </button>
           <button
             type="button"
+            disabled={isAnyAuthPending}
             onClick={() => {
               setSelectedRole("ADMIN");
               setError(null);
               setSuccessMessage(null);
             }}
-            className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+            className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
               selectedRole === "ADMIN"
                 ? "bg-[#252A24] text-[#F1F0E8] border border-[#454D3E] shadow-sm"
                 : "text-[#B9BBAF] hover:text-[#F1F0E8]"
@@ -243,13 +265,20 @@ export function LoginClient() {
 
         {/* Feedback Messages */}
         {error && (
-          <div className="p-3 rounded-md bg-[#331C1C] border border-[#5E2B2B] text-[#F08C8C] text-xs text-center font-medium">
+          <div
+            role="alert"
+            className="p-3 rounded-md bg-[#331C1C] border border-[#5E2B2B] text-[#F08C8C] text-xs text-center font-medium"
+          >
             {typeof error === "string" ? error : error?.message || "An authentication error occurred."}
           </div>
         )}
 
         {successMessage && (
-          <div className="p-3 rounded-md bg-[#1E2E1C] border border-[#375231] text-[#A3D995] text-xs text-center font-medium">
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-3 rounded-md bg-[#1E2E1C] border border-[#375231] text-[#A3D995] text-xs text-center font-medium"
+          >
             {successMessage}
           </div>
         )}
@@ -261,11 +290,12 @@ export function LoginClient() {
             <div className="flex border-b border-[#454D3E] text-xs font-medium">
               <button
                 type="button"
+                disabled={isAnyAuthPending}
                 onClick={() => {
                   setSubmitterMode("SIGNIN");
                   setError(null);
                 }}
-                className={`pb-2.5 px-3 border-b-2 cursor-pointer transition-colors ${
+                className={`pb-2.5 px-3 border-b-2 cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
                   submitterMode === "SIGNIN"
                     ? "border-[#788766] text-[#F1F0E8] font-semibold"
                     : "border-transparent text-[#B9BBAF] hover:text-[#F1F0E8]"
@@ -275,11 +305,12 @@ export function LoginClient() {
               </button>
               <button
                 type="button"
+                disabled={isAnyAuthPending}
                 onClick={() => {
                   setSubmitterMode("REGISTER");
                   setError(null);
                 }}
-                className={`pb-2.5 px-3 border-b-2 cursor-pointer transition-colors ${
+                className={`pb-2.5 px-3 border-b-2 cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
                   submitterMode === "REGISTER"
                     ? "border-[#788766] text-[#F1F0E8] font-semibold"
                     : "border-transparent text-[#B9BBAF] hover:text-[#F1F0E8]"
@@ -338,29 +369,32 @@ export function LoginClient() {
                   </div>
                 </div>
 
-                <button
+                <LoadingButton
                   type="submit"
-                  disabled={loading || loadingDemo}
-                  className="w-full py-2.5 px-4 rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs active:scale-[0.99] disabled:opacity-50"
+                  phase={loginLoader.phase}
+                  loadingText="Signing in..."
+                  stillProcessingText="Still signing in..."
+                  spinnerClassName="w-4 h-4 text-[#F1F0E8]"
+                  contentClassName="inline-flex items-center justify-center gap-2"
+                  disabled={isAnyAuthPending}
+                  className="w-full py-2.5 px-4 rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {loading && !loadingDemo ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin text-[#F1F0E8]" />
-                      <span>Signing In...</span>
-                    </>
-                  ) : (
-                    <span>Sign In</span>
-                  )}
-                </button>
+                  <span>Sign In</span>
+                </LoadingButton>
 
                 {/* Submitter Demo Account Button */}
                 <div className="pt-2 border-t border-[#454D3E] text-center">
                   <span className="text-[11px] text-[#B9BBAF] block mb-2">
                     Testing or evaluation?
                   </span>
-                  <button
+                  <LoadingButton
                     type="button"
-                    disabled={loadingDemo || loading}
+                    phase={demoLoader.phase}
+                    loadingText="Signing in..."
+                    stillProcessingText="Still signing in..."
+                    spinnerClassName="w-3.5 h-3.5 text-[#A3D995]"
+                    contentClassName="inline-flex items-center justify-center gap-1.5"
+                    disabled={isAnyAuthPending}
                     onClick={() =>
                       handleDemoLogin(
                         "submitter@electionverify.org",
@@ -368,17 +402,10 @@ export function LoginClient() {
                         "SUBMITTER"
                       )
                     }
-                    className="w-full py-2 px-3 rounded-md bg-[#1C211C] hover:bg-[#2D332C] text-[#F1F0E8] border border-[#454D3E] text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    className="w-full py-2 px-3 rounded-md bg-[#1C211C] hover:bg-[#2D332C] text-[#F1F0E8] border border-[#454D3E] text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    {loadingDemo ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A3D995]" />
-                        <span>Signing In...</span>
-                      </>
-                    ) : (
-                      <span>Use Demo Citizen Submitter Account</span>
-                    )}
-                  </button>
+                    <span>Use Demo Citizen Submitter Account</span>
+                  </LoadingButton>
                 </div>
               </form>
             ) : (
@@ -446,20 +473,18 @@ export function LoginClient() {
                   />
                 </div>
 
-                <button
+                <LoadingButton
                   type="submit"
-                  disabled={loading}
-                  className="w-full py-2.5 px-4 rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs active:scale-[0.99] disabled:opacity-50"
+                  phase={registerLoader.phase}
+                  loadingText="Creating account..."
+                  stillProcessingText="Still processing..."
+                  spinnerClassName="w-4 h-4 text-[#F1F0E8]"
+                  contentClassName="inline-flex items-center justify-center gap-2"
+                  disabled={isAnyAuthPending}
+                  className="w-full py-2.5 px-4 rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {loading ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin text-[#F1F0E8]" />
-                      <span>Creating Account...</span>
-                    </>
-                  ) : (
-                    <span>Create Account</span>
-                  )}
-                </button>
+                  <span>Create Account</span>
+                </LoadingButton>
               </form>
             )}
           </div>
@@ -520,29 +545,32 @@ export function LoginClient() {
                 </div>
               </div>
 
-              <button
+              <LoadingButton
                 type="submit"
-                disabled={loading || loadingDemo}
-                className="w-full py-2.5 px-4 rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs active:scale-[0.99] disabled:opacity-50"
+                phase={loginLoader.phase}
+                loadingText="Signing in..."
+                stillProcessingText="Still signing in..."
+                spinnerClassName="w-4 h-4 text-[#F1F0E8]"
+                contentClassName="inline-flex items-center justify-center gap-2"
+                disabled={isAnyAuthPending}
+                className="w-full py-2.5 px-4 rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {loading && !loadingDemo ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin text-[#F1F0E8]" />
-                    <span>Signing In...</span>
-                  </>
-                ) : (
-                  <span>Sign In as Reviewer</span>
-                )}
-              </button>
+                <span>Sign In as Reviewer</span>
+              </LoadingButton>
 
               {/* Reviewer Demo Account Button */}
               <div className="pt-2 border-t border-[#454D3E] text-center">
                 <span className="text-[11px] text-[#B9BBAF] block mb-2">
                   Academic evaluation demo:
                 </span>
-                <button
+                <LoadingButton
                   type="button"
-                  disabled={loadingDemo || loading}
+                  phase={demoLoader.phase}
+                  loadingText="Signing in..."
+                  stillProcessingText="Still signing in..."
+                  spinnerClassName="w-3.5 h-3.5 text-[#A3D995]"
+                  contentClassName="inline-flex items-center justify-center gap-1.5"
+                  disabled={isAnyAuthPending}
                   onClick={() =>
                     handleDemoLogin(
                       "reviewer@electionverify.org",
@@ -550,17 +578,10 @@ export function LoginClient() {
                       "REVIEWER"
                     )
                   }
-                  className="w-full py-2 px-3 rounded-md bg-[#1C211C] hover:bg-[#2D332C] text-[#F1F0E8] border border-[#454D3E] text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  className="w-full py-2 px-3 rounded-md bg-[#1C211C] hover:bg-[#2D332C] text-[#F1F0E8] border border-[#454D3E] text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  {loadingDemo ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A3D995]" />
-                      <span>Signing In...</span>
-                    </>
-                  ) : (
-                    <span>Use Demo Fact-Check Reviewer Account</span>
-                  )}
-                </button>
+                  <span>Use Demo Fact-Check Reviewer Account</span>
+                </LoadingButton>
               </div>
             </form>
           </div>
@@ -621,20 +642,18 @@ export function LoginClient() {
                 </div>
               </div>
 
-              <button
+              <LoadingButton
                 type="submit"
-                disabled={loading || loadingDemo}
-                className="w-full py-2.5 px-4 rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs active:scale-[0.99] disabled:opacity-50"
+                phase={loginLoader.phase}
+                loadingText="Signing in..."
+                stillProcessingText="Still signing in..."
+                spinnerClassName="w-4 h-4 text-[#F1F0E8]"
+                contentClassName="inline-flex items-center justify-center gap-2"
+                disabled={isAnyAuthPending}
+                className="w-full py-2.5 px-4 rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {loading && !loadingDemo ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin text-[#F1F0E8]" />
-                    <span>Signing In...</span>
-                  </>
-                ) : (
-                  <span>Sign In as Administrator</span>
-                )}
-              </button>
+                <span>Sign In as Administrator</span>
+              </LoadingButton>
             </form>
           </div>
         )}

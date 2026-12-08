@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import { AdminSearch } from "@/components/admin/AdminSearch";
 import { AdminFilter } from "@/components/admin/AdminFilter";
@@ -10,6 +10,8 @@ import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 import { RoleChangeDialog } from "@/components/admin/RoleChangeDialog";
 import { UserEditDialog } from "@/components/admin/UserEditDialog";
 import { AdminConfirmDialog } from "@/components/admin/AdminConfirmDialog";
+import { useTimedLoading } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton } from "@/components/ui/LoadingIndicator";
 
 export function UsersClient({ initialData, currentAdminId, initialRole = "ALL" }) {
   const [data, setData] = useState(initialData);
@@ -19,18 +21,21 @@ export function UsersClient({ initialData, currentAdminId, initialRole = "ALL" }
   const [sort, setSort] = useState("createdAt");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
-  const [loading, setLoading] = useState(false);
+  const tableLoader = useTimedLoading({ allowSupersede: true });
+  const runTableRef = tableLoader.run;
+  const reqSeqRef = useRef(0);
   const [error, setError] = useState(null);
   const [banner, setBanner] = useState(null);
 
   const [editTarget, setEditTarget] = useState(null);
   const [roleTarget, setRoleTarget] = useState(null);
   const [statusTarget, setStatusTarget] = useState(null);
-  const [statusLoading, setStatusLoading] = useState(false);
+  const statusLoader = useTimedLoading();
   const [statusError, setStatusError] = useState(null);
 
   const fetchUsers = useCallback(
     async (overrides = {}) => {
+      const seq = ++reqSeqRef.current;
       const q = {
         search: overrides.search ?? search,
         role: overrides.role ?? role,
@@ -40,58 +45,63 @@ export function UsersClient({ initialData, currentAdminId, initialRole = "ALL" }
         dateTo: overrides.dateTo ?? dateTo,
         page: overrides.page ?? 1,
       };
-      setLoading(true);
       setError(null);
       try {
-        const params = new URLSearchParams({
-          role: q.role,
-          status: q.status,
-          sort: q.sort,
-          order: q.sort === "name" || q.sort === "email" ? "asc" : "desc",
-          page: String(q.page),
-          limit: "20",
-        });
-        if (q.search.trim()) params.set("search", q.search.trim());
-        if (q.dateFrom) params.set("dateFrom", q.dateFrom);
-        if (q.dateTo) params.set("dateTo", q.dateTo);
+        const outcome = await runTableRef(async () => {
+          const params = new URLSearchParams({
+            role: q.role,
+            status: q.status,
+            sort: q.sort,
+            order: q.sort === "name" || q.sort === "email" ? "asc" : "desc",
+            page: String(q.page),
+            limit: "20",
+          });
+          if (q.search.trim()) params.set("search", q.search.trim());
+          if (q.dateFrom) params.set("dateFrom", q.dateFrom);
+          if (q.dateTo) params.set("dateTo", q.dateTo);
 
-        const res = await fetch(`/api/admin/users?${params.toString()}`);
-        if (!res.ok) throw new Error("Failed to load user directory.");
-        const json = await res.json();
-        setData(json.data);
+          const res = await fetch(`/api/admin/users?${params.toString()}`);
+          if (!res.ok) throw new Error("Failed to load user directory.");
+          return res.json();
+        });
+        if (!outcome || seq !== reqSeqRef.current) return;
+        setData(outcome.data);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to fetch users.");
-      } finally {
-        setLoading(false);
+        if (seq === reqSeqRef.current) {
+          setError(err instanceof Error ? err.message : "Failed to fetch users.");
+        }
       }
     },
-    [search, role, status, sort, dateFrom, dateTo]
+    [search, role, status, sort, dateFrom, dateTo, runTableRef]
   );
 
   const handleStatusConfirm = async (reason) => {
-    if (!statusTarget) return;
+    if (!statusTarget || statusLoader.isPending) return;
     const nextStatus = statusTarget.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE";
-    setStatusLoading(true);
     setStatusError(null);
     try {
-      const res = await fetch(`/api/admin/users/${statusTarget.id}/status`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: nextStatus, reason }),
+      const outcome = await statusLoader.run(async () => {
+        const res = await fetch(`/api/admin/users/${statusTarget.id}/status`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: nextStatus, reason }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { error: json?.error?.message || "Unable to update status." };
+        }
+        return { ok: true };
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setStatusError(json?.error?.message || "Unable to update status.");
-        setStatusLoading(false);
+      if (!outcome) return;
+      if (outcome.error) {
+        setStatusError(outcome.error);
         return;
       }
       setBanner(`Updated ${statusTarget.email} status to ${nextStatus}.`);
       setStatusTarget(null);
-      setStatusLoading(false);
       await fetchUsers({ page: data?.page || 1 });
     } catch {
       setStatusError("Network error updating user status.");
-      setStatusLoading(false);
     }
   };
 
@@ -210,13 +220,18 @@ export function UsersClient({ initialData, currentAdminId, initialRole = "ALL" }
             onSubmit={() => fetchUsers({ page: 1 })}
             placeholder="Search users by name, email, or ID..."
           />
-          <button
+          <LoadingButton
             type="button"
+            phase={tableLoader.phase}
+            loadingText="Searching..."
+            stillProcessingText="Still searching..."
+            spinnerClassName="w-3.5 h-3.5"
+            contentClassName="inline-flex items-center justify-center gap-1.5"
             onClick={() => fetchUsers({ page: 1 })}
-            className="px-4 py-2 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-xs font-semibold cursor-pointer"
+            className="px-4 py-2 rounded-lg bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-xs font-semibold cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            Search
-          </button>
+            <span>Search</span>
+          </LoadingButton>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -299,7 +314,8 @@ export function UsersClient({ initialData, currentAdminId, initialRole = "ALL" }
       <AdminDataTable
         columns={columns}
         rows={data?.users || []}
-        loading={loading}
+        loading={tableLoader.isPending}
+        loadingPhase={tableLoader.phase}
         error={error}
         emptyMessage="No user accounts match the current filters."
         onRetry={() => fetchUsers({ page: data?.page || 1 })}
@@ -309,7 +325,7 @@ export function UsersClient({ initialData, currentAdminId, initialRole = "ALL" }
         page={data?.page || 1}
         totalPages={data?.totalPages || 1}
         total={data?.total || 0}
-        disabled={loading}
+        disabled={tableLoader.isPending}
         onPageChange={(p) => fetchUsers({ page: p })}
       />
 
@@ -346,9 +362,12 @@ export function UsersClient({ initialData, currentAdminId, initialRole = "ALL" }
             : `Reactivating ${statusTarget?.email} allows login under role ${statusTarget?.role}.`
         }
         confirmLabel={statusTarget?.status === "ACTIVE" ? "Suspend Account" : "Reactivate Account"}
+        loadingText={statusTarget?.status === "ACTIVE" ? "Suspending..." : "Reactivating..."}
+        stillProcessingText="Still updating..."
         danger={statusTarget?.status === "ACTIVE"}
         requireReason
-        loading={statusLoading}
+        loading={statusLoader.isPending}
+        loadingPhase={statusLoader.phase}
         error={statusError}
         onConfirm={handleStatusConfirm}
         onClose={() => setStatusTarget(null)}

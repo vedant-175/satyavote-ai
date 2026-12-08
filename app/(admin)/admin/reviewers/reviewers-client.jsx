@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import Link from "next/link";
 import { Eye, Pencil } from "lucide-react";
 import { AdminStatCard } from "@/components/admin/AdminStatCard";
@@ -10,6 +10,8 @@ import { AdminDataTable } from "@/components/admin/AdminDataTable";
 import { AdminPagination } from "@/components/admin/AdminPagination";
 import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 import { UserEditDialog } from "@/components/admin/UserEditDialog";
+import { useTimedLoading } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton } from "@/components/ui/LoadingIndicator";
 
 const STATUS_OPTIONS = [
   { value: "ALL", label: "All Statuses" },
@@ -21,34 +23,39 @@ export function ReviewersClient({ initialData, currentAdminId }) {
   const [data, setData] = useState(initialData);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("ALL");
-  const [loading, setLoading] = useState(false);
+  const tableLoader = useTimedLoading({ allowSupersede: true });
+  const reqSeqRef = useRef(0);
   const [error, setError] = useState(null);
   const [banner, setBanner] = useState(null);
   const [editTarget, setEditTarget] = useState(null);
 
   const fetchReviewers = async (overrides = {}) => {
+    const seq = ++reqSeqRef.current;
     const nextSearch = overrides.search !== undefined ? overrides.search : search;
     const nextStatus = overrides.status !== undefined ? overrides.status : status;
     const nextPage = overrides.page !== undefined ? overrides.page : 1;
 
-    setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({
-        status: nextStatus,
-        page: String(nextPage),
-        limit: "20",
-      });
-      if (nextSearch.trim()) params.set("search", nextSearch.trim());
+      const outcome = await tableLoader.run(async () => {
+        const params = new URLSearchParams({
+          status: nextStatus,
+          page: String(nextPage),
+          limit: "20",
+        });
+        if (nextSearch.trim()) params.set("search", nextSearch.trim());
 
-      const res = await fetch(`/api/admin/reviewers?${params.toString()}`);
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.error || "Failed to fetch reviewers.");
-      setData(json.data);
+        const res = await fetch(`/api/admin/reviewers?${params.toString()}`);
+        const json = await res.json();
+        if (!res.ok) throw new Error(json?.error || "Failed to fetch reviewers.");
+        return json;
+      });
+      if (!outcome || seq !== reqSeqRef.current) return;
+      setData(outcome.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to fetch reviewers.");
-    } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) {
+        setError(err instanceof Error ? err.message : "Failed to fetch reviewers.");
+      }
     }
   };
 
@@ -167,19 +174,25 @@ export function ReviewersClient({ initialData, currentAdminId }) {
           }}
         />
 
-        <button
+        <LoadingButton
           type="button"
+          phase={tableLoader.phase}
+          loadingText="Searching..."
+          stillProcessingText="Still searching..."
+          spinnerClassName="w-3.5 h-3.5"
+          contentClassName="inline-flex items-center justify-center gap-1.5"
           onClick={() => fetchReviewers({ page: 1 })}
-          className="px-3.5 py-2 rounded-lg bg-[#788766] hover:bg-[#899A75] text-xs font-medium text-[#151814] cursor-pointer transition-colors"
+          className="px-3.5 py-2 rounded-lg bg-[#788766] hover:bg-[#899A75] text-xs font-medium text-[#151814] cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          Search
-        </button>
+          <span>Search</span>
+        </LoadingButton>
       </div>
 
       <AdminDataTable
         columns={columns}
         rows={data?.reviewers || []}
-        loading={loading}
+        loading={tableLoader.isPending}
+        loadingPhase={tableLoader.phase}
         error={error}
         emptyMessage="No reviewer accounts match the current filters."
         onRetry={() => fetchReviewers({ page: data?.page || 1 })}
@@ -189,7 +202,7 @@ export function ReviewersClient({ initialData, currentAdminId }) {
         page={data?.page || 1}
         totalPages={data?.totalPages || 1}
         total={data?.total || 0}
-        disabled={loading}
+        disabled={tableLoader.isPending}
         onPageChange={(nextPage) => fetchReviewers({ page: nextPage })}
       />
 

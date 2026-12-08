@@ -9,9 +9,10 @@ import {
   Eye,
   EyeOff,
   KeyRound,
-  Loader2,
   AlertCircle,
 } from "lucide-react";
+import { useTimedLoading, useTimedPhase } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton, InlineLoadingStatus } from "@/components/ui/LoadingIndicator";
 
 function ResetPasswordForm() {
   const searchParams = useSearchParams();
@@ -26,7 +27,8 @@ function ResetPasswordForm() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const submitLoader = useTimedLoading();
+  const tokenCheckPhase = useTimedPhase(checkingToken);
   const [submitError, setSubmitError] = useState(null);
   const [completed, setCompleted] = useState(false);
 
@@ -72,7 +74,7 @@ function ResetPasswordForm() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitLoader.isPending) return;
     setSubmitError(null);
 
     if (newPassword !== confirmPassword) {
@@ -80,39 +82,45 @@ function ResetPasswordForm() {
       return;
     }
 
-    setSubmitting(true);
     try {
-      const res = await fetch("/api/auth/reset-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          token,
-          newPassword,
-          confirmPassword,
-        }),
+      const outcome = await submitLoader.run(async () => {
+        const res = await fetch("/api/auth/reset-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            token,
+            newPassword,
+            confirmPassword,
+          }),
+        });
+
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { error: json?.error?.message || "Failed to reset password." };
+        }
+        return { ok: true };
       });
 
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setSubmitError(json?.error?.message || "Failed to reset password.");
-        setSubmitting(false);
-        return;
+      if (!outcome) return;
+      if (outcome.error) {
+        setSubmitError(outcome.error);
+      } else {
+        setCompleted(true);
       }
-
-      setCompleted(true);
-      setSubmitting(false);
     } catch {
       setSubmitError("Network error while resetting password.");
-      setSubmitting(false);
     }
   };
 
   return (
     <div className="bg-[#252A24] border border-[#454D3E] rounded-lg p-5 sm:p-6 space-y-5 shadow-md">
       {checkingToken ? (
-        <div className="py-8 text-center space-y-2.5 text-xs text-[#B9BBAF]">
-          <Loader2 className="w-6 h-6 animate-spin text-[#A3D995] mx-auto" />
-          <p>Verifying password reset link...</p>
+        <div className="py-8 flex flex-col items-center justify-center text-xs text-[#B9BBAF]">
+          <InlineLoadingStatus
+            phase={tokenCheckPhase}
+            loadingText="Verifying password reset link..."
+            stillProcessingText="Still verifying reset link..."
+          />
         </div>
       ) : completed ? (
         <div className="space-y-4 text-center py-2">
@@ -203,23 +211,18 @@ function ResetPasswordForm() {
             />
           </div>
 
-          <button
+          <LoadingButton
             type="submit"
-            disabled={submitting}
-            className="w-full py-2.5 px-4 rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+            phase={submitLoader.phase}
+            loadingText="Updating..."
+            stillProcessingText="Still processing..."
+            spinnerClassName="w-4 h-4"
+            contentClassName="inline-flex items-center justify-center gap-2"
+            className="w-full py-2.5 px-4 rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {submitting ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Updating Password...</span>
-              </>
-            ) : (
-              <>
-                <KeyRound className="w-4 h-4" />
-                <span>Save New Password</span>
-              </>
-            )}
-          </button>
+            <KeyRound className="w-4 h-4" />
+            <span>Save New Password</span>
+          </LoadingButton>
         </form>
       )}
 

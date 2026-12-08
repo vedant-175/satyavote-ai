@@ -15,6 +15,16 @@ import {
   XCircle,
   ExternalLink,
 } from "lucide-react";
+import {
+  useTimedLoading,
+  useKeyedTimedLoading,
+  useTimedPhase,
+} from "@/lib/hooks/use-timed-loading";
+import {
+  LoadingButton,
+  CardListSkeleton,
+  InlineLoadingStatus,
+} from "@/components/ui/LoadingIndicator";
 
 export function ReviewerQueueClient({
   initialItems = [],
@@ -24,8 +34,11 @@ export function ReviewerQueueClient({
 }) {
   const [items, setItems] = useState(initialItems);
   const [counts, setCounts] = useState(initialCounts);
-  const [loading, setLoading] = useState(false);
+  const queueLoader = useTimedLoading({ allowSupersede: true });
+  const runQueueRef = queueLoader.run;
+  const queueSeqRef = useRef(0);
   const [error, setError] = useState(null);
+  const [actionBanner, setActionBanner] = useState(null);
 
   const [sort, setSort] = useState("priority");
   const [status, setStatus] = useState("AI_SUGGESTED");
@@ -35,35 +48,46 @@ export function ReviewerQueueClient({
   const isFirstRender = useRef(true);
   const isFirstDupTab = useRef(true);
 
-  const [adjudicatingId, setAdjudicatingId] = useState(null);
+  const approveLoader = useKeyedTimedLoading();
 
   // Duplicate Review & Community Support Watch State (preloaded via SSR!)
   const [workspaceTab, setWorkspaceTab] = useState("QUEUE");
   const [duplicates, setDuplicates] = useState(initialDuplicates);
   const [supportAlerts, setSupportAlerts] = useState(initialSupportAlerts);
   const [dupStatusFilter, setDupStatusFilter] = useState("ALL");
-  const [dupLoading, setDupLoading] = useState(false);
+  const dupQueueLoader = useTimedLoading({ allowSupersede: true });
+  const runDupQueueRef = dupQueueLoader.run;
+  const dupSeqRef = useRef(0);
   const [dupError, setDupError] = useState(null);
-  const [resolvingDupId, setResolvingDupId] = useState(null);
+  const [dupBanner, setDupBanner] = useState(null);
+  const dupActionLoader = useKeyedTimedLoading();
   const [dupNotes, setDupNotes] = useState({});
+  const processingBannerPhase = useTimedPhase(
+    Boolean(counts?.processing > 0 && status === "AI_SUGGESTED")
+  );
 
   const fetchDuplicates = useCallback(async () => {
-    setDupLoading(true);
+    const seq = ++dupSeqRef.current;
     try {
-      const res = await fetch(`/api/reviewer/duplicates?status=${encodeURIComponent(dupStatusFilter)}&limit=50`);
-      if (!res.ok) {
-        throw new Error("Failed to load duplicate review queue.");
-      }
-      const data = await res.json();
-      setDuplicates(data.data?.duplicates || []);
-      setSupportAlerts(data.data?.supportAlerts || []);
+      const outcome = await runDupQueueRef(async () => {
+        const res = await fetch(
+          `/api/reviewer/duplicates?status=${encodeURIComponent(dupStatusFilter)}&limit=50`
+        );
+        if (!res.ok) {
+          throw new Error("Failed to load duplicate review queue.");
+        }
+        return res.json();
+      });
+      if (!outcome || seq !== dupSeqRef.current) return;
+      setDuplicates(outcome.data?.duplicates || []);
+      setSupportAlerts(outcome.data?.supportAlerts || []);
       setDupError(null);
     } catch (err) {
-      setDupError(err instanceof Error ? err.message : "Error loading duplicate matches.");
-    } finally {
-      setDupLoading(false);
+      if (seq === dupSeqRef.current) {
+        setDupError(err instanceof Error ? err.message : "Error loading duplicate matches.");
+      }
     }
-  }, [dupStatusFilter]);
+  }, [dupStatusFilter, runDupQueueRef]);
 
   useEffect(() => {
     if (workspaceTab !== "DUPLICATES") return;
@@ -74,8 +98,51 @@ export function ReviewerQueueClient({
     fetchDuplicates();
   }, [workspaceTab, dupStatusFilter, fetchDuplicates]);
 
+  const isDupRowPending = (dupId) =>
+    dupActionLoader.isPending(`${dupId}:CONFIRM`) ||
+    dupActionLoader.isPending(`${dupId}:UNLINK`) ||
+    dupActionLoader.isPending(`${dupId}:DISMISS`);
+
+  const fetchQueue = useCallback(
+    async ({ silent = false } = {}) => {
+      const seq = ++queueSeqRef.current;
+      const runFetch = async () => {
+        const params = new URLSearchParams({
+          sort,
+          status,
+          type,
+          verdict,
+          limit: "50",
+        });
+        const res = await fetch(`/api/reviewer/queue?${params.toString()}`);
+        if (!res.ok) {
+          throw new Error("Failed to load reviewer queue.");
+        }
+        return res.json();
+      };
+
+      try {
+        const data = silent ? await runFetch() : await runQueueRef(runFetch);
+        if (!data || seq !== queueSeqRef.current) return;
+        setItems(data.data.items || []);
+        if (data.data.counts) {
+          setCounts(data.data.counts);
+        }
+        setError(null);
+      } catch (err) {
+        if (seq === queueSeqRef.current) {
+          setError(err instanceof Error ? err.message : "Error fetching reviewer queue.");
+        }
+      }
+    },
+    [sort, status, type, verdict, runQueueRef]
+  );
+
   const handleResolveDuplicate = async (duplicateId, action) => {
-    if (resolvingDupId === duplicateId) return;
+    if (isDupRowPending(duplicateId)) return;
+    setDupError(null);
+    setDupBanner(null);
+
     const defaultNote =
       action === "UNLINK"
         ? "Unlinked from canonical claim and queued for standalone review."
@@ -84,59 +151,42 @@ export function ReviewerQueueClient({
         : "Dismissed duplicate alert after manual comparison.";
     const note = (dupNotes[duplicateId] || defaultNote).trim();
     if (note.length < 5) {
-      alert("Please enter a resolution note of at least 5 characters.");
+      setDupError("Please enter a resolution note of at least 5 characters.");
       return;
     }
 
-    setResolvingDupId(duplicateId);
     try {
-      const res = await fetch(`/api/reviewer/duplicates/${duplicateId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, note }),
+      const outcome = await dupActionLoader.run(`${duplicateId}:${action}`, async () => {
+        const res = await fetch(`/api/reviewer/duplicates/${duplicateId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, note }),
+        });
+        const json = await res.json().catch(() => ({}));
+        return { ok: res.ok, json };
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        alert(json?.error?.message || "Failed to update duplicate link.");
+
+      if (!outcome) return;
+      if (!outcome.ok) {
+        setDupError(outcome.json?.error?.message || "Failed to update duplicate link.");
         return;
       }
+
+      setDupBanner(
+        action === "UNLINK"
+          ? "Submission unlinked and queued for standalone review."
+          : action === "CONFIRM"
+          ? "Confirmed duplicate association."
+          : "Dismissed duplicate alert."
+      );
       await fetchDuplicates();
-      if (json?.data?.queuedForStandalone) {
-        fetchQueue();
+      if (outcome.json?.data?.queuedForStandalone) {
+        fetchQueue({ silent: true });
       }
     } catch {
-      alert("Network error while updating duplicate association.");
-    } finally {
-      setResolvingDupId(null);
+      setDupError("Network error while updating duplicate association.");
     }
   };
-
-  const fetchQueue = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({
-        sort,
-        status,
-        type,
-        verdict,
-        limit: "50",
-      });
-      const res = await fetch(`/api/reviewer/queue?${params.toString()}`);
-      if (!res.ok) {
-        throw new Error("Failed to load reviewer queue.");
-      }
-      const data = await res.json();
-      setItems(data.data.items || []);
-      if (data.data.counts) {
-        setCounts(data.data.counts);
-      }
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Error fetching reviewer queue.");
-    } finally {
-      setLoading(false);
-    }
-  }, [sort, status, type, verdict]);
 
   useEffect(() => {
     if (isFirstRender.current) {
@@ -151,27 +201,33 @@ export function ReviewerQueueClient({
       return;
     }
     const timer = setTimeout(() => {
-      fetchQueue();
+      fetchQueue({ silent: true });
     }, 2000);
     return () => clearTimeout(timer);
   }, [workspaceTab, counts?.processing, fetchQueue]);
 
   const handleQuickApprove = async (claimId) => {
-    if (adjudicatingId === claimId) return;
-    setAdjudicatingId(claimId);
+    if (approveLoader.isPending(claimId)) return;
+    setError(null);
+    setActionBanner(null);
+
     try {
-      const res = await fetch(`/api/reviewer/claims/${claimId}/adjudicate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "APPROVE",
-          note: "Quick approved from reviewer queue desk.",
-        }),
+      const outcome = await approveLoader.run(claimId, async () => {
+        const res = await fetch(`/api/reviewer/claims/${claimId}/adjudicate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "APPROVE",
+            note: "Quick approved from reviewer queue desk.",
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        return { ok: res.ok, json };
       });
 
-      if (!res.ok) {
-        const err = await res.json();
-        alert(err.error?.message || "Failed to approve claim.");
+      if (!outcome) return;
+      if (!outcome.ok) {
+        setError(outcome.json?.error?.message || "Failed to approve claim.");
         return;
       }
 
@@ -192,10 +248,9 @@ export function ReviewerQueueClient({
         pending: Math.max(0, prev.pending - 1),
         published: prev.published + 1,
       }));
+      setActionBanner(`Claim #${claimId.slice(0, 8)} approved and published.`);
     } catch {
-      alert("Network error approving claim.");
-    } finally {
-      setAdjudicatingId(null);
+      setError("Network error approving claim.");
     }
   };
 
@@ -283,17 +338,23 @@ export function ReviewerQueueClient({
             </button>
           </div>
 
-          <button
+          <LoadingButton
             type="button"
+            phase={
+              workspaceTab === "DUPLICATES"
+                ? dupQueueLoader.phase
+                : queueLoader.phase
+            }
+            loadingText="Refreshing..."
+            stillProcessingText="Still refreshing..."
+            spinnerClassName="w-3.5 h-3.5 text-[#A3D995]"
+            contentClassName="inline-flex items-center justify-center gap-1.5"
             onClick={() => (workspaceTab === "DUPLICATES" ? fetchDuplicates() : fetchQueue())}
-            disabled={loading || dupLoading}
-            className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#252A24] hover:bg-[#1C211C] text-[#F1F0E8] border border-[#454D3E] inline-flex items-center gap-1.5 transition-colors duration-200 cursor-pointer disabled:opacity-60"
+            className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#252A24] hover:bg-[#1C211C] text-[#F1F0E8] border border-[#454D3E] inline-flex items-center gap-1.5 transition-colors duration-200 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${loading || dupLoading ? "animate-spin text-[#A3D995]" : "text-[#B9BBAF]"}`}
-            />
+            <RefreshCw className="w-3.5 h-3.5 text-[#B9BBAF]" />
             <span>Refresh</span>
-          </button>
+          </LoadingButton>
         </div>
       </header>
 
@@ -481,7 +542,11 @@ export function ReviewerQueueClient({
         {counts.processing > 0 && status === "AI_SUGGESTED" && filteredItems.length > 0 && (
           <div className="mb-4 p-3.5 rounded-lg bg-[#252A24] border border-[#454D3E] flex items-center justify-between gap-3 text-xs text-[#F1F0E8]">
             <div className="flex items-center gap-2.5">
-              <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#F0B873] shrink-0" />
+              <RefreshCw
+                className={`w-3.5 h-3.5 text-[#F0B873] shrink-0 ${
+                  processingBannerPhase === "animating" ? "animate-spin" : ""
+                }`}
+              />
               <span>
                 <strong>{counts.processing}</strong> submission(s) currently running in the AI verification pipeline — extracted claims will appear here automatically.
               </span>
@@ -489,17 +554,40 @@ export function ReviewerQueueClient({
           </div>
         )}
 
+        {actionBanner && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-4 p-3.5 rounded-lg bg-[#1E2E1C] border border-[#375231] text-xs text-[#A3D995] flex items-center justify-between gap-2"
+          >
+            <span>{actionBanner}</span>
+            <button
+              type="button"
+              onClick={() => setActionBanner(null)}
+              className="text-[#A3D995] hover:text-white font-bold cursor-pointer"
+              aria-label="Dismiss status message"
+            >
+              &times;
+            </button>
+          </div>
+        )}
+
         {error && (
-          <div className="mb-4 p-4 rounded-lg bg-[#331C1C] border border-[#5E2B2B] text-xs text-[#F08C8C]">
+          <div
+            role="alert"
+            className="mb-4 p-4 rounded-lg bg-[#331C1C] border border-[#5E2B2B] text-xs text-[#F08C8C]"
+          >
             {error}
           </div>
         )}
 
-        {loading ? (
-          <div className="p-14 text-center bg-[#252A24] border border-[#454D3E] rounded-lg space-y-3">
-            <RefreshCw className="w-6 h-6 animate-spin text-[#788766] mx-auto" />
-            <p className="text-xs text-[#B9BBAF] font-mono">Updating reviewer queue...</p>
-          </div>
+        {queueLoader.isPending ? (
+          <CardListSkeleton
+            phase={queueLoader.phase}
+            count={3}
+            loadingText="Updating reviewer queue..."
+            stillProcessingText="Still loading queue..."
+          />
         ) : filteredItems.length === 0 ? (
           <div className="p-14 text-center bg-[#252A24] border border-[#454D3E] rounded-lg text-[#B9BBAF] space-y-2">
             <p className="text-sm font-semibold text-[#F1F0E8]">
@@ -625,15 +713,20 @@ export function ReviewerQueueClient({
                     </Link>
 
                     {!item.finalVerdict ? (
-                      <button
+                      <LoadingButton
+                        type="button"
+                        phase={approveLoader.getPhase(item.id)}
+                        loadingText="Approving..."
+                        stillProcessingText="Still approving..."
+                        spinnerClassName="w-3.5 h-3.5"
+                        contentClassName="inline-flex items-center justify-center gap-1.5"
                         onClick={() => handleQuickApprove(item.id)}
-                        disabled={adjudicatingId === item.id}
-                        className="px-4 py-2 text-xs font-medium rounded-lg bg-[#1C211C] hover:bg-[#1E2E1C] text-[#A3D995] border border-[#375231] flex items-center justify-center gap-1.5 transition-colors duration-200 cursor-pointer disabled:opacity-50"
+                        className="px-4 py-2 text-xs font-medium rounded-lg bg-[#1C211C] hover:bg-[#1E2E1C] text-[#A3D995] border border-[#375231] flex items-center justify-center gap-1.5 transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         title="1-Click Approve AI suggested verdict"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>{adjudicatingId === item.id ? "Approving..." : "Quick Approve"}</span>
-                      </button>
+                        <span>Quick Approve</span>
+                      </LoadingButton>
                     ) : (
                       <div className="text-center text-[11px] font-medium text-[#A3D995] bg-[#1E2E1C]/60 border border-[#375231] py-1.5 rounded-lg">
                         Adjudicated &amp; Public
@@ -709,17 +802,40 @@ export function ReviewerQueueClient({
             </div>
           </div>
 
+          {dupBanner && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="p-4 rounded-lg bg-[#1E2E1C] border border-[#375231] text-xs text-[#A3D995] flex items-center justify-between gap-2"
+            >
+              <span>{dupBanner}</span>
+              <button
+                type="button"
+                onClick={() => setDupBanner(null)}
+                className="text-[#A3D995] hover:text-white font-bold cursor-pointer"
+                aria-label="Dismiss status message"
+              >
+                &times;
+              </button>
+            </div>
+          )}
+
           {dupError && (
-            <div className="p-4 rounded-lg bg-[#331C1C] border border-[#5E2B2B] text-xs text-[#F08C8C]">
+            <div
+              role="alert"
+              className="p-4 rounded-lg bg-[#331C1C] border border-[#5E2B2B] text-xs text-[#F08C8C]"
+            >
               {dupError}
             </div>
           )}
 
-          {dupLoading ? (
-            <div className="p-14 text-center bg-[#252A24] border border-[#454D3E] rounded-lg space-y-3">
-              <RefreshCw className="w-6 h-6 animate-spin text-[#788766] mx-auto" />
-              <p className="text-xs text-[#B9BBAF] font-mono">Loading duplicate associations...</p>
-            </div>
+          {dupQueueLoader.isPending ? (
+            <CardListSkeleton
+              phase={dupQueueLoader.phase}
+              count={3}
+              loadingText="Loading duplicate associations..."
+              stillProcessingText="Still loading duplicates..."
+            />
           ) : duplicates.length === 0 ? (
             <div className="p-14 text-center bg-[#252A24] border border-[#454D3E] rounded-lg text-[#B9BBAF] space-y-2">
               <p className="text-sm font-semibold text-[#F1F0E8]">No duplicate claim records match this filter.</p>
@@ -805,35 +921,65 @@ export function ReviewerQueueClient({
                       className="flex-1 px-3 py-1.5 rounded-lg bg-[#1C211C] border border-[#454D3E] text-xs text-[#F1F0E8] placeholder:text-[#B9BBAF]/60 focus:outline-none focus:border-[#788766]"
                     />
                     <div className="flex flex-wrap items-center gap-2">
-                      <button
+                      <LoadingButton
                         type="button"
+                        phase={dupActionLoader.getPhase(`${dup.id}:CONFIRM`)}
+                        loadingText="Confirming..."
+                        stillProcessingText="Still processing..."
+                        spinnerClassName="w-3.5 h-3.5"
+                        contentClassName="inline-flex items-center justify-center gap-1"
                         onClick={() => handleResolveDuplicate(dup.id, "CONFIRM")}
-                        disabled={resolvingDupId === dup.id || dup.status === "CONFIRMED_DUPLICATE"}
-                        className="px-3 py-1.5 rounded-lg bg-[#1E2E1C] hover:bg-[#273C24] border border-[#375231] text-[#A3D995] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        disabled={
+                          isDupRowPending(dup.id) || dup.status === "CONFIRMED_DUPLICATE"
+                        }
+                        className="px-3 py-1.5 rounded-lg bg-[#1E2E1C] hover:bg-[#273C24] border border-[#375231] text-[#A3D995] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>Confirm</span>
-                      </button>
-                      <button
+                      </LoadingButton>
+                      <LoadingButton
                         type="button"
+                        phase={dupActionLoader.getPhase(`${dup.id}:UNLINK`)}
+                        loadingText="Unlinking..."
+                        stillProcessingText="Still processing..."
+                        spinnerClassName="w-3.5 h-3.5"
+                        contentClassName="inline-flex items-center justify-center gap-1"
                         onClick={() => handleResolveDuplicate(dup.id, "UNLINK")}
-                        disabled={resolvingDupId === dup.id || dup.status === "UNLINKED"}
-                        className="px-3 py-1.5 rounded-lg bg-[#332515] hover:bg-[#42301C] border border-[#5E4425] text-[#F0B873] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        disabled={isDupRowPending(dup.id) || dup.status === "UNLINKED"}
+                        className="px-3 py-1.5 rounded-lg bg-[#332515] hover:bg-[#42301C] border border-[#5E4425] text-[#F0B873] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Unlink2 className="w-3.5 h-3.5" />
                         <span>Unlink &amp; Re-check</span>
-                      </button>
-                      <button
+                      </LoadingButton>
+                      <LoadingButton
                         type="button"
+                        phase={dupActionLoader.getPhase(`${dup.id}:DISMISS`)}
+                        loadingText="Dismissing..."
+                        stillProcessingText="Still processing..."
+                        spinnerClassName="w-3.5 h-3.5"
+                        contentClassName="inline-flex items-center justify-center gap-1"
                         onClick={() => handleResolveDuplicate(dup.id, "DISMISS")}
-                        disabled={resolvingDupId === dup.id || dup.status === "DISMISSED"}
-                        className="px-3 py-1.5 rounded-lg bg-[#1C211C] hover:bg-[#2E352D] border border-[#454D3E] text-[#B9BBAF] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        disabled={isDupRowPending(dup.id) || dup.status === "DISMISSED"}
+                        className="px-3 py-1.5 rounded-lg bg-[#1C211C] hover:bg-[#2E352D] border border-[#454D3E] text-[#B9BBAF] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <XCircle className="w-3.5 h-3.5" />
                         <span>Dismiss</span>
-                      </button>
+                      </LoadingButton>
                     </div>
                   </div>
+                  {isDupRowPending(dup.id) && (
+                    <InlineLoadingStatus
+                      phase={
+                        dupActionLoader.getPhase(`${dup.id}:CONFIRM`) !== "idle"
+                          ? dupActionLoader.getPhase(`${dup.id}:CONFIRM`)
+                          : dupActionLoader.getPhase(`${dup.id}:UNLINK`) !== "idle"
+                          ? dupActionLoader.getPhase(`${dup.id}:UNLINK`)
+                          : dupActionLoader.getPhase(`${dup.id}:DISMISS`)
+                      }
+                      loadingText="Updating duplicate association..."
+                      stillProcessingText="Still processing update..."
+                    />
+                  )}
                 </article>
               ))}
             </div>

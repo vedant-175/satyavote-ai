@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ThumbsUp, Loader2, LogIn, Check } from "lucide-react";
+import { ThumbsUp, LogIn, Check } from "lucide-react";
+import { useTimedLoading, useTimedPhase } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton } from "@/components/ui/LoadingIndicator";
 
 let cachedSessionPromise = null;
 let cachedSessionAt = 0;
@@ -35,7 +37,8 @@ export function CommunitySupportButton({
   const [isAuthenticated, setIsAuthenticated] = useState(
     initialAuthenticated !== undefined ? Boolean(initialAuthenticated) : null
   );
-  const [loading, setLoading] = useState(false);
+  const supportLoader = useTimedLoading();
+  const hydratePhase = useTimedPhase(isAuthenticated === null);
   const [error, setError] = useState(null);
 
   const hasPreloadedAuth = initialAuthenticated !== undefined;
@@ -70,7 +73,7 @@ export function CommunitySupportButton({
   }, [claimId, initialSupportCount, initialAuthenticated, hasPreloadedAuth, hasPreloadedSupport]);
 
   const handleToggleSupport = async () => {
-    if (!claimId || loading) return;
+    if (!claimId || supportLoader.isPending) return;
     setError(null);
     const prevSupported = userSupported;
     const prevCount = supportCount;
@@ -78,33 +81,36 @@ export function CommunitySupportButton({
     // Optimistic instant update (0ms UI latency), reconciled with server response
     setUserSupported(!prevSupported);
     setSupportCount(Math.max(0, prevCount + (prevSupported ? -1 : 1)));
-    setLoading(true);
+
     try {
-      const res = await fetch(`/api/claims/${claimId}/support`, {
-        method: prevSupported ? "DELETE" : "POST",
+      const outcome = await supportLoader.run(async () => {
+        const res = await fetch(`/api/claims/${claimId}/support`, {
+          method: prevSupported ? "DELETE" : "POST",
+        });
+        const json = await res.json().catch(() => ({}));
+        return { ok: res.ok, status: res.status, json };
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
+
+      if (!outcome) return;
+      if (!outcome.ok) {
         setUserSupported(prevSupported);
         setSupportCount(prevCount);
-        if (res.status === 401) {
+        if (outcome.status === 401) {
           setIsAuthenticated(false);
           setError("Sign in required to support claims.");
           return;
         }
-        setError(json?.error?.message || "Failed to update support.");
+        setError(outcome.json?.error?.message || "Failed to update support.");
         return;
       }
-      if (json?.data) {
-        setSupportCount(json.data.supportCount ?? prevCount);
-        setUserSupported(Boolean(json.data.userSupported));
+      if (outcome.json?.data) {
+        setSupportCount(outcome.json.data.supportCount ?? prevCount);
+        setUserSupported(Boolean(outcome.json.data.userSupported));
       }
     } catch {
       setUserSupported(prevSupported);
       setSupportCount(prevCount);
       setError("Network error while updating community support.");
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -112,19 +118,21 @@ export function CommunitySupportButton({
     return (
       <div className="inline-flex items-center gap-2">
         {isAuthenticated ? (
-          <button
+          <LoadingButton
             type="button"
+            phase={supportLoader.phase}
+            loadingText="Updating..."
+            stillProcessingText="Still updating..."
+            spinnerClassName="w-3.5 h-3.5"
+            contentClassName="inline-flex items-center justify-center gap-1.5"
             onClick={handleToggleSupport}
-            disabled={loading}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
               userSupported
                 ? "bg-[#1E2E1C] text-[#A3D995] border-[#375231] hover:bg-[#273C24]"
                 : "bg-[#252A24] text-[#F1F0E8] border-[#454D3E] hover:border-[#86BF78]"
             }`}
           >
-            {loading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : userSupported ? (
+            {userSupported ? (
               <Check className="w-3.5 h-3.5 text-[#A3D995]" />
             ) : (
               <ThumbsUp className="w-3.5 h-3.5 text-[#A3D995]" />
@@ -133,7 +141,7 @@ export function CommunitySupportButton({
             <span className="font-mono px-1.5 py-0.2 rounded bg-[#1C211C] border border-[#454D3E] text-[11px]">
               +{supportCount}
             </span>
-          </button>
+          </LoadingButton>
         ) : (
           <Link
             href={`/login?callbackUrl=/claims/${claimId}`}
@@ -175,25 +183,28 @@ export function CommunitySupportButton({
             </Link>
           ) : (
             <div className="flex items-center gap-2">
-              <button
+              <LoadingButton
                 type="button"
+                phase={isAuthenticated === null ? hydratePhase : supportLoader.phase}
+                loadingText={isAuthenticated === null ? "Checking..." : "Updating..."}
+                stillProcessingText="Still updating..."
+                spinnerClassName="w-3.5 h-3.5"
+                contentClassName="inline-flex items-center justify-center gap-2"
                 onClick={handleToggleSupport}
-                disabled={loading || isAuthenticated === null}
-                className={`px-4 py-2 rounded-lg text-xs font-semibold border inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60 ${
+                disabled={isAuthenticated === null}
+                className={`px-4 py-2 rounded-lg text-xs font-semibold border inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                   userSupported
                     ? "bg-[#1E2E1C] text-[#A3D995] border-[#375231] hover:bg-[#2E452B]"
                     : "bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] border-[#788766]"
                 }`}
               >
-                {loading ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : userSupported ? (
+                {userSupported ? (
                   <Check className="w-3.5 h-3.5 text-[#A3D995]" />
                 ) : (
                   <ThumbsUp className="w-3.5 h-3.5" />
                 )}
                 <span>{userSupported ? "Supported (+1) • Withdraw" : "+1 Support"}</span>
-              </button>
+              </LoadingButton>
             </div>
           )}
         </div>

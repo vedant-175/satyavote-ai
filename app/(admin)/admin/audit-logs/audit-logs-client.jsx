@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { AdminSearch } from "@/components/admin/AdminSearch";
 import { AdminFilter } from "@/components/admin/AdminFilter";
 import { AuditLogTable } from "@/components/admin/AuditLogTable";
+import { useTimedLoading } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton } from "@/components/ui/LoadingIndicator";
 
 const ACTOR_TYPE_OPTIONS = [
   { value: "ALL", label: "All Actors" },
@@ -20,7 +22,9 @@ export function AuditLogsClient({ initialData }) {
   const [actorType, setActorType] = useState("ALL");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
-  const [loading, setLoading] = useState(false);
+  const tableLoader = useTimedLoading({ allowSupersede: true });
+  const [activeTrigger, setActiveTrigger] = useState(null);
+  const reqSeqRef = useRef(0);
   const [error, setError] = useState(null);
 
   const eventOptions = [
@@ -33,7 +37,8 @@ export function AuditLogsClient({ initialData }) {
     ...(data?.facets?.entities || []).map((en) => ({ value: en, label: en })),
   ];
 
-  const fetchLogs = async (overrides = {}) => {
+  const fetchLogs = async (overrides = {}, trigger = null) => {
+    const seq = ++reqSeqRef.current;
     const nextSearch = overrides.search !== undefined ? overrides.search : search;
     const nextEvent = overrides.event !== undefined ? overrides.event : eventFilter;
     const nextEntity = overrides.entity !== undefined ? overrides.entity : entityFilter;
@@ -42,28 +47,36 @@ export function AuditLogsClient({ initialData }) {
     const nextDateTo = overrides.dateTo !== undefined ? overrides.dateTo : dateTo;
     const nextPage = overrides.page !== undefined ? overrides.page : 1;
 
-    setLoading(true);
+    setActiveTrigger(trigger);
     setError(null);
     try {
-      const params = new URLSearchParams({
-        actorType: nextActorType,
-        page: String(nextPage),
-        limit: "25",
-      });
-      if (nextSearch.trim()) params.set("search", nextSearch.trim());
-      if (nextEvent) params.set("event", nextEvent);
-      if (nextEntity) params.set("entity", nextEntity);
-      if (nextDateFrom) params.set("dateFrom", nextDateFrom);
-      if (nextDateTo) params.set("dateTo", nextDateTo);
+      const outcome = await tableLoader.run(async () => {
+        const params = new URLSearchParams({
+          actorType: nextActorType,
+          page: String(nextPage),
+          limit: "25",
+        });
+        if (nextSearch.trim()) params.set("search", nextSearch.trim());
+        if (nextEvent) params.set("event", nextEvent);
+        if (nextEntity) params.set("entity", nextEntity);
+        if (nextDateFrom) params.set("dateFrom", nextDateFrom);
+        if (nextDateTo) params.set("dateTo", nextDateTo);
 
-      const res = await fetch(`/api/admin/audit-logs?${params.toString()}`);
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.error || "Failed to load audit logs.");
-      setData(json.data);
+        const res = await fetch(`/api/admin/audit-logs?${params.toString()}`);
+        const json = await res.json();
+        if (!res.ok) throw new Error(json?.error || "Failed to load audit logs.");
+        return json;
+      });
+      if (!outcome || seq !== reqSeqRef.current) return;
+      setData(outcome.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load audit logs.");
+      if (seq === reqSeqRef.current) {
+        setError(err instanceof Error ? err.message : "Failed to load audit logs.");
+      }
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) {
+        setActiveTrigger(null);
+      }
     }
   };
 
@@ -136,16 +149,28 @@ export function AuditLogsClient({ initialData }) {
             />
           </label>
 
-          <button
+          <LoadingButton
             type="button"
-            onClick={() => fetchLogs({ page: 1 })}
-            className="px-3.5 py-1.5 rounded-lg bg-[#788766] hover:bg-[#899A75] text-xs font-medium text-[#151814] cursor-pointer transition-colors"
+            phase={activeTrigger === "apply" ? tableLoader.phase : "idle"}
+            loadingText="Applying..."
+            stillProcessingText="Still loading..."
+            spinnerClassName="w-3.5 h-3.5"
+            contentClassName="inline-flex items-center justify-center gap-1.5"
+            disabled={tableLoader.isPending}
+            onClick={() => fetchLogs({ page: 1 }, "apply")}
+            className="px-3.5 py-1.5 rounded-lg bg-[#788766] hover:bg-[#899A75] text-xs font-medium text-[#151814] cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            Apply Filters
-          </button>
+            <span>Apply Filters</span>
+          </LoadingButton>
 
-          <button
+          <LoadingButton
             type="button"
+            phase={activeTrigger === "reset" ? tableLoader.phase : "idle"}
+            loadingText="Resetting..."
+            stillProcessingText="Still loading..."
+            spinnerClassName="w-3.5 h-3.5"
+            contentClassName="inline-flex items-center justify-center gap-1.5"
+            disabled={tableLoader.isPending}
             onClick={() => {
               setSearch("");
               setEventFilter("");
@@ -153,20 +178,23 @@ export function AuditLogsClient({ initialData }) {
               setActorType("ALL");
               setDateFrom("");
               setDateTo("");
-              fetchLogs({
-                search: "",
-                event: "",
-                entity: "",
-                actorType: "ALL",
-                dateFrom: "",
-                dateTo: "",
-                page: 1,
-              });
+              fetchLogs(
+                {
+                  search: "",
+                  event: "",
+                  entity: "",
+                  actorType: "ALL",
+                  dateFrom: "",
+                  dateTo: "",
+                  page: 1,
+                },
+                "reset"
+              );
             }}
-            className="px-3 py-1.5 rounded-lg bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs text-[#B9BBAF] cursor-pointer transition-colors"
+            className="px-3 py-1.5 rounded-lg bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs text-[#B9BBAF] cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            Reset
-          </button>
+            <span>Reset</span>
+          </LoadingButton>
         </div>
       </div>
 
@@ -175,7 +203,8 @@ export function AuditLogsClient({ initialData }) {
         total={data?.total || 0}
         page={data?.page || 1}
         totalPages={data?.totalPages || 1}
-        loading={loading}
+        loading={tableLoader.isPending}
+        loadingPhase={tableLoader.phase}
         error={error}
         onPageChange={(nextPage) => fetchLogs({ page: nextPage })}
         onRetry={() => fetchLogs({ page: data?.page || 1 })}

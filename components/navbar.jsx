@@ -6,11 +6,20 @@ import { usePathname } from "next/navigation";
 import { LogOut, Menu, X, LayoutDashboard, Settings } from "lucide-react";
 import { VotedHandIcon } from "@/components/VotedHandIcon";
 import { signOut } from "next-auth/react";
+import { useTimedLoading } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton } from "@/components/ui/LoadingIndicator";
 
 export function Navbar({ user }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const logoutLoader = useTimedLoading();
   const isLoginPage = pathname === "/login";
+
+  const handleLogout = () => {
+    logoutLoader.run(async () => {
+      await signOut({ callbackUrl: "/" });
+    });
+  };
 
   if (pathname.startsWith("/admin")) {
     return null;
@@ -125,15 +134,20 @@ export function Navbar({ user }) {
               <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-[#1C211C] border border-[#454D3E] text-[#A3D995]">
                 {user.role}
               </span>
-              <button
+              <LoadingButton
                 type="button"
-                onClick={() => signOut({ callbackUrl: "/" })}
-                className="px-2.5 py-1 text-xs rounded-md bg-[#252A24] hover:bg-[#2D332C] text-[#F1F0E8] border border-[#454D3E] transition-colors cursor-pointer flex items-center gap-1 shadow-xs"
+                phase={logoutLoader.phase}
+                loadingText={<span className="hidden sm:inline">Signing out...</span>}
+                stillProcessingText={<span className="hidden sm:inline">Still signing out...</span>}
+                spinnerClassName="w-3 h-3 text-[#B9BBAF]"
+                contentClassName="inline-flex items-center justify-center gap-1"
+                onClick={handleLogout}
+                className="px-2.5 py-1 text-xs rounded-md bg-[#252A24] hover:bg-[#2D332C] text-[#F1F0E8] border border-[#454D3E] transition-colors cursor-pointer flex items-center gap-1 shadow-xs disabled:opacity-60 disabled:cursor-not-allowed"
                 title="Sign Out"
               >
                 <LogOut className="w-3 h-3 text-[#B9BBAF]" />
                 <span className="hidden sm:inline">Logout</span>
-              </button>
+              </LoadingButton>
             </div>
           ) : !isLoginPage ? (
             <Link

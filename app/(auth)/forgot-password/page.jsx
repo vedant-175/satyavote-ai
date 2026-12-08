@@ -3,7 +3,9 @@
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, Mail, Loader2, CheckCircle2, ExternalLink } from "lucide-react";
+import { ArrowLeft, Mail, CheckCircle2, ExternalLink } from "lucide-react";
+import { useTimedLoading } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton } from "@/components/ui/LoadingIndicator";
 
 const ROLE_LABELS = {
   SUBMITTER: "Citizen Submitter",
@@ -29,38 +31,41 @@ function ForgotPasswordForm() {
 
   const [selectedRole, setSelectedRole] = useState(initialRole);
   const [email, setEmail] = useState("");
-  const [loading, setLoading] = useState(false);
+  const submitLoader = useTimedLoading();
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (loading) return;
+    if (submitLoader.isPending) return;
     setError(null);
-    setLoading(true);
 
     try {
-      const res = await fetch("/api/auth/forgot-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: email.trim(),
-          expectedRole: selectedRole,
-        }),
+      const outcome = await submitLoader.run(async () => {
+        const res = await fetch("/api/auth/forgot-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: email.trim(),
+            expectedRole: selectedRole,
+          }),
+        });
+
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { error: json?.error?.message || "Unable to request password reset." };
+        }
+        return { data: json.data };
       });
 
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(json?.error?.message || "Unable to request password reset.");
-        setLoading(false);
-        return;
+      if (!outcome) return;
+      if (outcome.error) {
+        setError(outcome.error);
+      } else {
+        setResult(outcome.data);
       }
-
-      setResult(json.data);
-      setLoading(false);
     } catch {
       setError("Network error while requesting password reset.");
-      setLoading(false);
     }
   };
 
@@ -183,20 +188,17 @@ function ForgotPasswordForm() {
                 </div>
               </div>
 
-              <button
+              <LoadingButton
                 type="submit"
-                disabled={loading}
-                className="w-full py-2.5 px-4 rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+                phase={submitLoader.phase}
+                loadingText="Verifying..."
+                stillProcessingText="Still processing..."
+                spinnerClassName="w-4 h-4"
+                contentClassName="inline-flex items-center justify-center gap-2"
+                className="w-full py-2.5 px-4 rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {loading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Verifying Account Email...</span>
-                  </>
-                ) : (
-                  <span>Send Reset Instructions</span>
-                )}
-              </button>
+                <span>Send Reset Instructions</span>
+              </LoadingButton>
             </form>
           )}
 

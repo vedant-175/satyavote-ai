@@ -8,11 +8,12 @@ import { AdminDataTable } from "@/components/admin/AdminDataTable";
 import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
 import { AdminPagination } from "@/components/admin/AdminPagination";
 import { RoleChangeDialog } from "@/components/admin/RoleChangeDialog";
+import { useTimedLoading } from "@/lib/hooks/use-timed-loading";
 
 export function RolesClient({ initialSummary, initialHistory, currentAdminId }) {
   const [summary, setSummary] = useState(initialSummary);
   const [historyData, setHistoryData] = useState(initialHistory);
-  const [loadingHistory, setLoadingHistory] = useState(false);
+  const historyLoader = useTimedLoading({ allowSupersede: true });
   const [roleTarget, setRoleTarget] = useState(null);
   const [banner, setBanner] = useState(null);
 
@@ -23,17 +24,18 @@ export function RolesClient({ initialSummary, initialHistory, currentAdminId }) 
   };
 
   const refreshRoles = async (histPage = historyData?.page || 1) => {
-    setLoadingHistory(true);
-    try {
+    const outcome = await historyLoader.run(async () => {
       const [sumRes, histRes] = await Promise.all([
         fetch("/api/admin/roles"),
         fetch(`/api/admin/roles/history?page=${histPage}&limit=15`),
       ]);
-      if (sumRes.ok) setSummary((await sumRes.json()).data);
-      if (histRes.ok) setHistoryData((await histRes.json()).data);
-    } finally {
-      setLoadingHistory(false);
-    }
+      const sumJson = sumRes.ok ? await sumRes.json() : null;
+      const histJson = histRes.ok ? await histRes.json() : null;
+      return { sumJson, histJson };
+    });
+    if (!outcome) return;
+    if (outcome.sumJson) setSummary(outcome.sumJson.data);
+    if (outcome.histJson) setHistoryData(outcome.histJson.data);
   };
 
   const privilegedCols = [
@@ -181,14 +183,15 @@ export function RolesClient({ initialSummary, initialHistory, currentAdminId }) 
         <AdminDataTable
           columns={historyCols}
           rows={historyData?.history || []}
-          loading={loadingHistory}
+          loading={historyLoader.isPending}
+          loadingPhase={historyLoader.phase}
           emptyMessage="No role changes recorded yet."
         />
         <AdminPagination
           page={historyData?.page || 1}
           totalPages={historyData?.totalPages || 1}
           total={historyData?.total || 0}
-          disabled={loadingHistory}
+          disabled={historyLoader.isPending}
           onPageChange={(p) => refreshRoles(p)}
         />
       </section>

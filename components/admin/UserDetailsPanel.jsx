@@ -8,6 +8,7 @@ import { AdminStatusBadge } from "./AdminStatusBadge";
 import { AdminConfirmDialog } from "./AdminConfirmDialog";
 import { RoleChangeDialog } from "./RoleChangeDialog";
 import { UserEditDialog } from "./UserEditDialog";
+import { useTimedLoading } from "@/lib/hooks/use-timed-loading";
 
 export function UserDetailsPanel({ initialDetail, currentAdminId }) {
   const router = useRouter();
@@ -15,7 +16,7 @@ export function UserDetailsPanel({ initialDetail, currentAdminId }) {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [roleDialogOpen, setRoleDialogOpen] = useState(false);
   const [statusDialogOpen, setStatusDialogOpen] = useState(false);
-  const [statusLoading, setStatusLoading] = useState(false);
+  const statusLoader = useTimedLoading();
   const [statusError, setStatusError] = useState(null);
   const [banner, setBanner] = useState(null);
 
@@ -32,32 +33,41 @@ export function UserDetailsPanel({ initialDetail, currentAdminId }) {
   const targetStatus = user.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE";
 
   const handleStatusConfirm = async (reason) => {
-    setStatusLoading(true);
+    if (statusLoader.isPending) return;
     setStatusError(null);
     try {
-      const res = await fetch(`/api/admin/users/${user.id}/status`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: targetStatus, reason }),
+      const outcome = await statusLoader.run(async () => {
+        const res = await fetch(`/api/admin/users/${user.id}/status`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: targetStatus, reason }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { error: json?.error?.message || "Failed to update account status." };
+        }
+        return { data: json.data };
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setStatusError(json?.error?.message || "Failed to update account status.");
-        setStatusLoading(false);
+
+      if (!outcome) return;
+      if (outcome.error) {
+        setStatusError(outcome.error);
         return;
       }
 
       setDetail((prev) => ({
         ...prev,
-        user: { ...prev.user, status: json.data.status, updatedAt: json.data.updatedAt },
+        user: {
+          ...prev.user,
+          status: outcome.data.status,
+          updatedAt: outcome.data.updatedAt,
+        },
       }));
-      setBanner(`Account status updated to ${json.data.status}.`);
-      setStatusLoading(false);
+      setBanner(`Account status updated to ${outcome.data.status}.`);
       setStatusDialogOpen(false);
       router.refresh();
     } catch {
       setStatusError("Network error updating account status.");
-      setStatusLoading(false);
     }
   };
 
@@ -316,9 +326,12 @@ export function UserDetailsPanel({ initialDetail, currentAdminId }) {
             : `Reactivating ${user.email} restores authentication access under role ${user.role}.`
         }
         confirmLabel={user.status === "ACTIVE" ? "Suspend Account" : "Reactivate Account"}
+        loadingText={user.status === "ACTIVE" ? "Suspending..." : "Reactivating..."}
+        stillProcessingText="Still updating..."
         danger={user.status === "ACTIVE"}
         requireReason
-        loading={statusLoading}
+        loading={statusLoader.isPending}
+        loadingPhase={statusLoader.phase}
         error={statusError}
         onConfirm={handleStatusConfirm}
         onClose={() => setStatusDialogOpen(false)}

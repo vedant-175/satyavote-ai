@@ -4,7 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { UserPlus, Loader2, ShieldCheck, AlertCircle, ArrowLeft } from "lucide-react";
+import { UserPlus, ShieldCheck, AlertCircle, ArrowLeft } from "lucide-react";
+import { useTimedLoading } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton } from "@/components/ui/LoadingIndicator";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -14,10 +16,11 @@ export default function RegisterPage() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const registerLoader = useTimedLoading();
 
   const handleRegister = async (e) => {
     e.preventDefault();
+    if (registerLoader.isPending) return;
     setError(null);
 
     if (name.trim().length < 2) {
@@ -40,45 +43,49 @@ export default function RegisterPage() {
       return;
     }
 
-    setLoading(true);
     try {
-      const res = await fetch("/api/auth/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim(),
-          email: email.trim(),
+      const outcome = await registerLoader.run(async () => {
+        const res = await fetch("/api/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: name.trim(),
+            email: email.trim(),
+            password,
+          }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const errorMessage =
+            typeof data?.error === "string"
+              ? data.error
+              : data?.error?.message || data?.message || "Registration failed. Please verify your details.";
+          return { error: errorMessage };
+        }
+
+        // Automatically sign in the newly created citizen account
+        const loginRes = await signIn("credentials", {
+          redirect: false,
+          email: email.trim().toLowerCase(),
           password,
-        }),
+        });
+
+        if (loginRes && !loginRes.error) {
+          return { redirectTo: "/submit", refresh: true };
+        }
+        return { redirectTo: "/login?registered=true", refresh: false };
       });
 
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const errorMessage =
-          typeof data?.error === "string"
-            ? data.error
-            : data?.error?.message || data?.message || "Registration failed. Please verify your details.";
-        setError(errorMessage);
-        setLoading(false);
-        return;
-      }
-
-      // Automatically sign in the newly created citizen account
-      const loginRes = await signIn("credentials", {
-        redirect: false,
-        email: email.trim().toLowerCase(),
-        password,
-      });
-
-      if (loginRes && !loginRes.error) {
-        router.push("/submit");
-        router.refresh();
-      } else {
-        router.push("/login?registered=true");
+      if (!outcome) return;
+      if (outcome.error) {
+        setError(outcome.error);
+      } else if (outcome.redirectTo) {
+        router.push(outcome.redirectTo);
+        if (outcome.refresh) router.refresh();
       }
     } catch {
       setError("Network error occurred during registration.");
-      setLoading(false);
     }
   };
 
@@ -167,14 +174,18 @@ export default function RegisterPage() {
             </p>
           </div>
 
-          <button
+          <LoadingButton
             type="submit"
-            disabled={loading}
-            className="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+            phase={registerLoader.phase}
+            loadingText="Creating account..."
+            stillProcessingText="Still processing..."
+            spinnerClassName="w-4 h-4"
+            contentClassName="inline-flex items-center justify-center gap-2"
+            className="w-full py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
+            <UserPlus className="w-4 h-4" />
             <span>Create Account</span>
-          </button>
+          </LoadingButton>
         </form>
 
         <div className="text-center text-xs text-slate-400">

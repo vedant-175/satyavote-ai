@@ -2,7 +2,9 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
-import { Search, RefreshCw, Plus } from "lucide-react";
+import { Search, Plus } from "lucide-react";
+import { useTimedLoading } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton, CardListSkeleton } from "@/components/ui/LoadingIndicator";
 
 const PAGE_SIZE = 6;
 
@@ -16,8 +18,11 @@ export function PublicClaimsClient({
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(initialTotal);
   const [totalPages, setTotalPages] = useState(initialTotalPages);
-  const [loadingInitial, setLoadingInitial] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const initialLoader = useTimedLoading({ allowSupersede: true });
+  const loadMoreLoader = useTimedLoading();
+  const runInitialRef = initialLoader.run;
+  const runLoadMoreRef = loadMoreLoader.run;
+  const requestSeqRef = useRef(0);
   const [error, setError] = useState(null);
 
   const [searchInput, setSearchInput] = useState("");
@@ -35,33 +40,36 @@ export function PublicClaimsClient({
 
   const fetchClaims = useCallback(
     async (pageToFetch = 1, isLoadMore = false, overrideSearch) => {
-      if (isLoadMore) {
-        setLoadingMore(true);
-      } else {
-        setLoadingInitial(true);
+      const seq = ++requestSeqRef.current;
+      const runLoader = isLoadMore ? runLoadMoreRef : runInitialRef;
+      if (!isLoadMore) {
         setError(null);
       }
 
       try {
-        const params = new URLSearchParams({
-          view: "summary",
-          page: String(pageToFetch),
-          limit: String(PAGE_SIZE),
-          sort,
+        const outcome = await runLoader(async () => {
+          const params = new URLSearchParams({
+            view: "summary",
+            page: String(pageToFetch),
+            limit: String(PAGE_SIZE),
+            sort,
+          });
+
+          const activeSearch = overrideSearch !== undefined ? overrideSearch : searchQuery;
+          if (activeSearch) params.set("search", activeSearch);
+          if (verdict !== "ALL") params.set("verdict", verdict);
+
+          const res = await fetch(`/api/claims?${params.toString()}`);
+          if (!res.ok) {
+            throw new Error("Failed to load claims.");
+          }
+          return res.json();
         });
 
-        const activeSearch = overrideSearch !== undefined ? overrideSearch : searchQuery;
-        if (activeSearch) params.set("search", activeSearch);
-        if (verdict !== "ALL") params.set("verdict", verdict);
-
-        const res = await fetch(`/api/claims?${params.toString()}`);
-        if (!res.ok) {
-          throw new Error("Failed to load claims.");
-        }
-        const json = await res.json();
-        const incomingClaims = json.data?.claims || [];
-        const total = json.data?.total || 0;
-        const totalP = json.data?.totalPages || 1;
+        if (!outcome || seq !== requestSeqRef.current) return;
+        const incomingClaims = outcome.data?.claims || [];
+        const total = outcome.data?.total || 0;
+        const totalP = outcome.data?.totalPages || 1;
 
         setTotalCount(total);
         setTotalPages(totalP);
@@ -77,16 +85,12 @@ export function PublicClaimsClient({
           setClaims(incomingClaims);
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Error fetching claims.");
-      } finally {
-        if (isLoadMore) {
-          setLoadingMore(false);
-        } else {
-          setLoadingInitial(false);
+        if (seq === requestSeqRef.current) {
+          setError(err instanceof Error ? err.message : "Error fetching claims.");
         }
       }
     },
-    [searchQuery, verdict, sort]
+    [searchQuery, verdict, sort, runInitialRef, runLoadMoreRef]
   );
 
   useEffect(() => {
@@ -98,7 +102,7 @@ export function PublicClaimsClient({
   }, [fetchClaims]);
 
   const handleLoadMore = () => {
-    if (loadingMore || page >= totalPages) return;
+    if (loadMoreLoader.isPending || initialLoader.isPending || page >= totalPages) return;
     fetchClaims(page + 1, true);
   };
 
@@ -231,20 +235,26 @@ export function PublicClaimsClient({
 
       {/* 3. Editorial Claims List */}
       <section aria-label="Published claims list">
-        {loadingInitial ? (
-          <div className="p-12 text-center bg-[#252A24] border border-[#454D3E] rounded-lg space-y-2.5">
-            <RefreshCw className="w-5 h-5 animate-spin text-[#788766] mx-auto" />
-            <p className="text-xs text-[#B9BBAF] font-mono">Updating claims...</p>
-          </div>
+        {initialLoader.isPending ? (
+          <CardListSkeleton
+            phase={initialLoader.phase}
+            count={3}
+            loadingText="Updating claims..."
+            stillProcessingText="Still loading claims..."
+          />
         ) : error ? (
           <div className="p-8 text-center bg-[#252A24] border border-[#454D3E] rounded-lg text-xs text-[#F08C8C] space-y-2">
             <p className="font-semibold">{error}</p>
-            <button
+            <LoadingButton
+              type="button"
+              phase={initialLoader.phase}
+              loadingText="Retrying..."
+              stillProcessingText="Still loading..."
               onClick={() => fetchClaims(1, false)}
-              className="px-3 py-1.5 rounded bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] hover:bg-[#2E352D] text-xs font-medium cursor-pointer transition-colors duration-200"
+              className="px-3 py-1.5 rounded bg-[#1C211C] border border-[#454D3E] text-[#F1F0E8] hover:bg-[#2E352D] text-xs font-medium cursor-pointer transition-colors duration-200 disabled:opacity-60"
             >
-              Try Again
-            </button>
+              <span>Try Again</span>
+            </LoadingButton>
           </div>
         ) : claims.length === 0 ? (
           <div className="p-12 text-center bg-[#252A24] border border-[#454D3E] rounded-lg text-[#B9BBAF] space-y-2">
@@ -311,22 +321,20 @@ export function PublicClaimsClient({
         )}
 
         {/* 5. Load More Functionality */}
-        {!loadingInitial && claims.length < totalCount && (
+        {!initialLoader.isPending && claims.length < totalCount && (
           <div className="pt-6 flex justify-center">
-            <button
+            <LoadingButton
+              type="button"
+              phase={loadMoreLoader.phase}
+              loadingText="Loading more..."
+              stillProcessingText="Still loading..."
+              spinnerClassName="w-3.5 h-3.5 text-[#A3D995]"
+              contentClassName="inline-flex items-center justify-center gap-2"
               onClick={handleLoadMore}
-              disabled={loadingMore}
-              className="px-6 py-2.5 rounded-lg bg-[#252A24] hover:bg-[#1C211C] text-[#F1F0E8] border border-[#454D3E] text-xs font-semibold transition-all duration-200 cursor-pointer disabled:opacity-60 flex items-center gap-2"
+              className="px-6 py-2.5 rounded-lg bg-[#252A24] hover:bg-[#1C211C] text-[#F1F0E8] border border-[#454D3E] text-xs font-semibold transition-all duration-200 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-2"
             >
-              {loadingMore ? (
-                <>
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#A3D995]" />
-                  <span>Loading more claims...</span>
-                </>
-              ) : (
-                <span>Load More</span>
-              )}
-            </button>
+              <span>Load More</span>
+            </LoadingButton>
           </div>
         )}
       </section>

@@ -10,27 +10,28 @@ import {
   Eye,
   EyeOff,
   KeyRound,
-  Loader2,
   ShieldCheck,
   User,
 } from "lucide-react";
+import { useTimedLoading } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton } from "@/components/ui/LoadingIndicator";
 
 export function SettingsClient({ initialProfile }) {
   const router = useRouter();
   const [profile, setProfile] = useState(initialProfile);
 
-  // Profile Display Name state
+  // Profile Display Name state (independent loader)
   const [name, setName] = useState(initialProfile?.name || "");
-  const [savingProfile, setSavingProfile] = useState(false);
+  const profileLoader = useTimedLoading();
   const [profileMsg, setProfileMsg] = useState(null);
   const [profileError, setProfileError] = useState(null);
 
-  // Password Change state
+  // Password Change state (independent loader)
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [showPasswords, setShowPasswords] = useState(false);
-  const [savingPassword, setSavingPassword] = useState(false);
+  const passwordLoader = useTimedLoading();
   const [passwordMsg, setPasswordMsg] = useState(null);
   const [passwordError, setPasswordError] = useState(null);
 
@@ -49,39 +50,43 @@ export function SettingsClient({ initialProfile }) {
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
-    if (savingProfile) return;
+    if (profileLoader.isPending) return;
     setProfileMsg(null);
     setProfileError(null);
-    setSavingProfile(true);
 
     try {
-      const res = await fetch("/api/profile", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim() }),
+      const outcome = await profileLoader.run(async () => {
+        const res = await fetch("/api/profile", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: name.trim() }),
+        });
+
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { error: json?.error?.message || "Failed to update display name." };
+        }
+        return { data: json.data };
       });
 
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setProfileError(json?.error?.message || "Failed to update display name.");
-        setSavingProfile(false);
+      if (!outcome) return;
+      if (outcome.error) {
+        setProfileError(outcome.error);
         return;
       }
 
-      setProfile(json.data);
-      setName(json.data.name || "");
+      setProfile(outcome.data);
+      setName(outcome.data.name || "");
       setProfileMsg("Display name updated.");
-      setSavingProfile(false);
       router.refresh();
     } catch {
       setProfileError("Network error while saving profile.");
-      setSavingProfile(false);
     }
   };
 
   const handleChangePassword = async (e) => {
     e.preventDefault();
-    if (savingPassword) return;
+    if (passwordLoader.isPending) return;
     setPasswordMsg(null);
     setPasswordError(null);
 
@@ -90,38 +95,44 @@ export function SettingsClient({ initialProfile }) {
       return;
     }
 
-    setSavingPassword(true);
     try {
-      const res = await fetch("/api/profile/change-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          currentPassword,
-          newPassword,
-          confirmNewPassword,
-        }),
+      const outcome = await passwordLoader.run(async () => {
+        const res = await fetch("/api/profile/change-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            currentPassword,
+            newPassword,
+            confirmNewPassword,
+          }),
+        });
+
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { error: json?.error?.message || "Unable to change password." };
+        }
+
+        // Refresh active browser JWT so incremented tokenVersion revokes only older sessions
+        const reauth = await signIn("credentials", {
+          redirect: false,
+          email: profile.email,
+          password: newPassword,
+        });
+
+        return { ok: true, reauthError: Boolean(reauth?.error) };
       });
 
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setPasswordError(json?.error?.message || "Unable to change password.");
-        setSavingPassword(false);
+      if (!outcome) return;
+      if (outcome.error) {
+        setPasswordError(outcome.error);
         return;
       }
-
-      // Refresh active browser JWT so incremented tokenVersion revokes only older sessions
-      const reauth = await signIn("credentials", {
-        redirect: false,
-        email: profile.email,
-        password: newPassword,
-      });
 
       setCurrentPassword("");
       setNewPassword("");
       setConfirmNewPassword("");
-      setSavingPassword(false);
 
-      if (reauth?.error) {
+      if (outcome.reauthError) {
         setPasswordMsg(
           "Password updated and prior sessions signed out. Please sign in again with your new password."
         );
@@ -135,7 +146,6 @@ export function SettingsClient({ initialProfile }) {
       router.refresh();
     } catch {
       setPasswordError("Network error while updating password.");
-      setSavingPassword(false);
     }
   };
 
@@ -221,20 +231,17 @@ export function SettingsClient({ initialProfile }) {
             />
           </div>
 
-          <button
+          <LoadingButton
             type="submit"
-            disabled={savingProfile}
-            className="px-4 py-2 rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+            phase={profileLoader.phase}
+            loadingText="Saving..."
+            stillProcessingText="Still saving..."
+            spinnerClassName="w-3.5 h-3.5"
+            contentClassName="inline-flex items-center justify-center gap-1.5"
+            className="px-4 py-2 rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {savingProfile ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Saving...</span>
-              </>
-            ) : (
-              <span>Save Profile</span>
-            )}
-          </button>
+            <span>Save Profile</span>
+          </LoadingButton>
         </form>
       </section>
 
@@ -324,23 +331,18 @@ export function SettingsClient({ initialProfile }) {
             </div>
           </div>
 
-          <button
+          <LoadingButton
             type="submit"
-            disabled={savingPassword}
-            className="px-4 py-2.5 rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+            phase={passwordLoader.phase}
+            loadingText="Updating..."
+            stillProcessingText="Still updating..."
+            spinnerClassName="w-3.5 h-3.5"
+            contentClassName="inline-flex items-center justify-center gap-1.5"
+            className="px-4 py-2.5 rounded-md bg-[#788766] hover:bg-[#899776] text-[#F1F0E8] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {savingPassword ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Updating Password...</span>
-              </>
-            ) : (
-              <>
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>Update Password</span>
-              </>
-            )}
-          </button>
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>Update Password</span>
+          </LoadingButton>
         </form>
       </section>
     </div>

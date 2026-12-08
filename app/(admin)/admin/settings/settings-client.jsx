@@ -5,24 +5,31 @@ import Link from "next/link";
 import { RefreshCw, ShieldCheck, KeyRound } from "lucide-react";
 import { IntegrationHealthCard } from "@/components/admin/IntegrationHealthCard";
 import { AdminStatusBadge } from "@/components/admin/AdminStatusBadge";
+import { useTimedLoading } from "@/lib/hooks/use-timed-loading";
+import { LoadingButton } from "@/components/ui/LoadingIndicator";
 
 export function SettingsClient({ initialHealth }) {
   const [health, setHealth] = useState(initialHealth);
-  const [loading, setLoading] = useState(false);
+  const probeLoader = useTimedLoading();
   const [error, setError] = useState(null);
+  const [statusMessage, setStatusMessage] = useState(null);
 
   const refreshHealth = async () => {
-    setLoading(true);
+    if (probeLoader.isPending) return;
     setError(null);
+    setStatusMessage(null);
     try {
-      const res = await fetch("/api/admin/settings/health");
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.error || "Failed to refresh system health.");
-      setHealth(json.data);
+      const outcome = await probeLoader.run(async () => {
+        const res = await fetch("/api/admin/settings/health");
+        const json = await res.json();
+        if (!res.ok) throw new Error(json?.error || "Failed to refresh system health.");
+        return json.data;
+      });
+      if (!outcome) return;
+      setHealth(outcome);
+      setStatusMessage("Health probes completed.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to refresh system health.");
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -31,8 +38,20 @@ export function SettingsClient({ initialHealth }) {
   return (
     <div className="space-y-6">
       {error && (
-        <div className="p-3 rounded-lg bg-[#331C1C] border border-[#5E2B2B] text-xs text-[#F08C8C]">
+        <div
+          role="alert"
+          className="p-3 rounded-lg bg-[#331C1C] border border-[#5E2B2B] text-xs text-[#F08C8C]"
+        >
           {error}
+        </div>
+      )}
+      {statusMessage && !error && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="p-3 rounded-lg bg-[#1E2E1C] border border-[#375231] text-xs text-[#A3D995]"
+        >
+          {statusMessage}
         </div>
       )}
 
@@ -47,15 +66,19 @@ export function SettingsClient({ initialHealth }) {
               Configuration presence is surfaced from safe runtime flags; environment secrets are never read or transmitted to the browser.
             </p>
           </div>
-          <button
+          <LoadingButton
             type="button"
+            phase={probeLoader.phase}
+            loadingText="Probing..."
+            stillProcessingText="Still probing..."
+            spinnerClassName="w-3.5 h-3.5"
+            contentClassName="inline-flex items-center justify-center gap-2"
             onClick={refreshHealth}
-            disabled={loading}
-            className="px-3.5 py-2 rounded-lg bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs text-[#F1F0E8] inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            className="px-3.5 py-2 rounded-lg bg-[#1C211C] hover:bg-[#2D332C] border border-[#454D3E] text-xs text-[#F1F0E8] inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>{loading ? "Probing..." : "Re-run Health Probes"}</span>
-          </button>
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Re-run Health Probes</span>
+          </LoadingButton>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">

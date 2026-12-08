@@ -21,6 +21,7 @@ export function AuditLogTable({
   page = 1,
   totalPages = 1,
   loading = false,
+  loadingPhase,
   error = null,
   onPageChange,
   onRetry,
@@ -111,6 +112,7 @@ export function AuditLogTable({
         columns={columns}
         rows={logs}
         loading={loading}
+        loadingPhase={loadingPhase}
         error={error}
         emptyMessage="No audit log entries match the selected filters."
         onRetry={onRetry}
